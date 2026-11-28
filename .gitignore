@@ -1,0 +1,9 @@
+# Restano solo sul Mac, non vanno su GitHub (scelta di Francesco: pubblico solo il sito)
+CLAUDE.md
+PRIMO-PROMPT.txt
+riferimenti-grafici/
+.claude/
+
+# File del Mac
+.DS_Store
+__pycache__/
