@@ -29,10 +29,10 @@ import kotlin.coroutines.resume
 data class VoceInfo(val id: String, val nome: String, val descrizione: String)
 
 object Voce {
-    /** Le voci dentro l'app (cartella assets/voci). Serena è quella di partenza. */
+    /** Le voci dentro l'app (cartella assets/voci). Per ora solo Serena, per tenere l'app leggera.
+     *  Paola (cartella app/voci-extra) tornerà come voce da scaricare. */
     val VOCI = listOf(
         VoceInfo("serena", "Serena", "donna"),
-        VoceInfo("paola", "Paola", "donna"),
     )
     private const val PREFERENZE = "mmaps"
     private const val CHIAVE_VOCE = "voce"
@@ -42,8 +42,11 @@ object Voce {
     private val lucchetto = Mutex() // una frase alla volta: sherpa-onnx non ama due lavori insieme
     private var traccia: AudioTrack? = null
 
-    fun scelta(ctx: Context): String =
-        ctx.getSharedPreferences(PREFERENZE, 0).getString(CHIAVE_VOCE, "serena") ?: "serena"
+    fun scelta(ctx: Context): String {
+        val salvata = ctx.getSharedPreferences(PREFERENZE, 0).getString(CHIAVE_VOCE, "serena")
+        // Una voce che non c'è più nell'app (per esempio Paola nella versione leggera): torna Serena.
+        return if (VOCI.any { it.id == salvata }) salvata!! else "serena"
+    }
 
     fun scegli(ctx: Context, id: String) =
         ctx.getSharedPreferences(PREFERENZE, 0).edit().putString(CHIAVE_VOCE, id).apply()

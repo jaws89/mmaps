@@ -15,15 +15,21 @@ android {
         applicationId = "it.mmaps.app"
         minSdk = 26          // Android 8 o più nuovo (il Samsung A12 ha Android 11-13)
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // solo i telefoni veri
+        versionCode = 3
+        versionName = "0.3"
+        // Solo 32 bit: è quello che usa il Samsung A12 (SM-A125F) e funziona anche sui telefoni a 64 bit.
+        // Per provare sul telefono finto del Mac (solo 64 bit): ./gradlew assembleRelease -Pabi=arm64-v8a
+        ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "armeabi-v7a") }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Toglie il codice che l'app non usa: l'app pesa meno.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "regole-r8.pro")
             signingConfig = signingConfigs.getByName("debug")
+            // Solo per le prove sul Mac (./gradlew assembleRelease -Pprova): permette la "modalità prova".
+            isDebuggable = project.hasProperty("prova")
         }
     }
     buildFeatures { compose = true }
