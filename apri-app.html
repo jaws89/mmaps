@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MMaps – Apri l'app</title>
+  <link rel="icon" href="logo-mmaps.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700&display=swap">
+  <style>
+    /* Stesse regole del sito: testo leggibile, un solo pulsante arancione. */
+    html {
+      font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+      font-size: 20px;
+      letter-spacing: 0.04em;
+      word-spacing: 0.16em;
+      line-height: 1.45;
+      color: #111418;
+      background: #F5F5F1;
+    }
+    @media (prefers-color-scheme: dark) { html { color: #FFFFFF; background: #000000; } }
+    body { margin: 0; padding: 32px 24px; display: flex; flex-direction: column; gap: 24px; max-width: 520px; }
+    img { width: 72px; height: 72px; border-radius: 16px; }
+    h1 { margin: 0; font-size: 32px; line-height: 1.25; }
+    p { margin: 0; }
+    .pulsante {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 64px; padding: 0 24px; border-radius: 16px;
+      background: #D4430C; color: #FFFFFF; font-weight: 700; font-size: 22px;
+      text-decoration: none; white-space: nowrap;
+    }
+    .nota { color: #8A8F96; font-size: 17px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <img src="logo-mmaps.svg" alt="">
+  <h1>Entra in MMaps</h1>
+
+  <div id="ok">
+    <p>Tocca il pulsante: l'app si apre, già dentro.</p>
+    <p style="margin-top: 24px"><a id="apri" class="pulsante" href="#">Apri l'app</a></p>
+    <p class="nota" style="margin-top: 24px">Se non succede niente, apri questa pagina sul telefono dove hai installato MMaps.</p>
+  </div>
+
+  <div id="errore" hidden>
+    <p>Questo link non è più valido.</p>
+    <p>Torna nell'app MMaps e tocca di nuovo "Mandami il link".</p>
+  </div>
+
+  <script>
+    // Il link dell'email porta qui con un "codice" di accesso (?code=…).
+    // Lo passiamo all'app MMaps quando tocchi il pulsante:
+    // Android apre le app solo se tocchi tu qualcosa, non da solo.
+    const qui = new URL(location.href);
+    const codice = qui.searchParams.get("code");
+    const errore = qui.searchParams.get("error") || new URLSearchParams(location.hash.slice(1)).get("error");
+    if (!codice || errore) {
+      document.getElementById("ok").hidden = true;
+      document.getElementById("errore").hidden = false;
+    } else {
+      // "intent://" funziona con Chrome e con Samsung Internet.
+      document.getElementById("apri").href =
+        "intent://login?code=" + encodeURIComponent(codice) +
+        "#Intent;scheme=mmaps;package=it.mmaps.app;end";
+    }
+  </script>
+</body>
+</html>
