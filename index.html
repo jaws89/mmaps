@@ -15,6 +15,9 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
   <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
 
+  <!-- Supabase: il database dove salviamo percorsi, preferiti e note -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+
   <link rel="stylesheet" href="stile.css">
 </head>
 <body>
@@ -31,18 +34,22 @@
       <form class="campo" id="form-partenza">
         <label for="partenza">Partenza</label>
         <div class="riga">
-          <input id="partenza" type="text" autocomplete="off" placeholder="Indirizzo, oppure clic sulla mappa">
+          <input id="partenza" type="text" autocomplete="off" placeholder="Via e civico, oppure clic sulla mappa"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggerimenti-partenza">
           <button type="submit" class="pulsante secondario">Cerca</button>
         </div>
+        <ul class="suggerimenti" id="suggerimenti-partenza" role="listbox" aria-label="Suggerimenti" hidden></ul>
         <div class="preferiti" id="preferiti-partenza" aria-label="Preferiti"></div>
       </form>
 
       <form class="campo" id="form-arrivo">
         <label for="arrivo">Arrivo</label>
         <div class="riga">
-          <input id="arrivo" type="text" autocomplete="off" placeholder="Indirizzo, oppure clic sulla mappa">
+          <input id="arrivo" type="text" autocomplete="off" placeholder="Via e civico, oppure clic sulla mappa"
+                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggerimenti-arrivo">
           <button type="submit" class="pulsante secondario">Cerca</button>
         </div>
+        <ul class="suggerimenti" id="suggerimenti-arrivo" role="listbox" aria-label="Suggerimenti" hidden></ul>
         <div class="preferiti" id="preferiti-arrivo" aria-label="Preferiti"></div>
       </form>
 
@@ -63,6 +70,19 @@
 
       <button type="button" id="nuova-nota" class="pulsante secondario">Nuova nota</button>
       <button type="button" id="ricomincia" class="pulsante secondario">Ricomincia</button>
+
+      <!-- Accesso: serve per salvare i percorsi nel database -->
+      <div class="campo accesso" id="accesso">
+        <form id="form-accesso" class="campo" hidden>
+          <label for="email">Accedi per salvare</label>
+          <input id="email" type="email" autocomplete="email" placeholder="La tua email">
+          <button type="submit" class="pulsante secondario">Mandami il link</button>
+        </form>
+        <div id="dentro" class="campo" hidden>
+          <p>Sei dentro come <span id="chi" class="azione"></span>.</p>
+          <button type="button" id="esci" class="pulsante secondario">Esci</button>
+        </div>
+      </div>
     </section>
 
     <div id="mappa" aria-label="Mappa"></div>
@@ -74,15 +94,23 @@
         <div><span id="n-svolte" class="grande">0</span><span>svolte</span></div>
         <div><span id="lunghezza" class="grande">0</span><span id="unita">km</span></div>
       </div>
-      <button type="button" id="ascolta" class="pulsante principale" hidden>Ascolta il percorso</button>
+      <button type="button" id="salva-percorso" class="pulsante principale" hidden>Manda al telefono</button>
+      <button type="button" id="ascolta" class="pulsante secondario" hidden>Ascolta il percorso</button>
       <ol id="elenco" class="elenco"></ol>
       <details id="frasi" class="frasi" hidden>
         <summary>Il percorso in frasi</summary>
         <div id="frasi-testo"></div>
       </details>
     </section>
+
+    <section class="percorsi" id="percorsi" hidden>
+      <h2>I miei percorsi</h2>
+      <p id="percorsi-vuoto" class="vicino">Non hai ancora salvato nessun percorso.</p>
+      <ul id="percorsi-elenco" class="elenco"></ul>
+    </section>
   </main>
 
+  <script src="archivio.js"></script>
   <script src="mappa.js"></script>
   <script src="percorso.js"></script>
   <script src="osm.js"></script>

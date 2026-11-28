@@ -1,24 +1,15 @@
 // MMaps – riferimenti personali: le tue note sulla mappa, come "il cancello rosso".
 // Hanno la precedenza su tutti gli altri riferimenti (regola del CLAUDE.md).
-// Per ora si salvano in questo browser. Nella fase 4 andranno nel database.
+// Si salvano con archivio.js: nel database se hai fatto l'accesso, altrimenti in questo browser.
 
 const Note = (() => {
-  const CHIAVE = "mmaps-note";
   let segni = [];
   let inAggiunta = false;
   let alCambio = () => {};
   let finestra = null; // il riquadro aperto sulla mappa
 
-  function leggi() {
-    try {
-      return JSON.parse(localStorage.getItem(CHIAVE)) || [];
-    } catch {
-      return [];
-    }
-  }
-  function scrivi(lista) {
-    localStorage.setItem(CHIAVE, JSON.stringify(lista));
-  }
+  const leggi = () => Archivio.note.righe();
+  let avvisa = () => {};
 
   function bottone(testo, classe) {
     const b = document.createElement("button");
@@ -69,8 +60,8 @@ const Note = (() => {
     riga.className = "riga";
     const togli = bottone("Togli la nota", "pulsante secondario");
     const chiudi = bottone("Chiudi", "pulsante secondario");
-    togli.addEventListener("click", () => {
-      scrivi(leggi().filter((x) => x.id !== n.id));
+    togli.addEventListener("click", async () => {
+      try { await Archivio.note.togli(n.id); } catch { avvisa("Non riesco a togliere la nota. Riprova.", true); return; }
       chiudiFinestra();
       disegna();
       alCambio();
@@ -97,12 +88,10 @@ const Note = (() => {
     const salva = bottone("Salva", "pulsante secondario");
     const annulla = bottone("Annulla", "pulsante secondario");
 
-    function conferma() {
+    async function conferma() {
       const testo = campo.value.trim();
       if (!testo) { campo.focus(); return; }
-      const lista = leggi();
-      lista.push({ id: Date.now(), testo, punto });
-      scrivi(lista);
+      try { await Archivio.note.aggiungi({ testo, punto }); } catch { avvisa("Non riesco a salvare la nota. Riprova.", true); return; }
       chiudiFinestra();
       disegna();
       alCambio();
@@ -130,10 +119,12 @@ const Note = (() => {
   }
 
   // alCambio(): chiamata quando aggiungi o togli una nota (per ricalcolare le frasi).
-  function avvia(funzione) {
+  // messaggio(testo, errore): per scrivere un avviso nella pagina.
+  function avvia(funzione, messaggio) {
     alCambio = funzione;
+    if (messaggio) avvisa = messaggio;
     disegna();
   }
 
-  return { avvia, attiva, chiedi, perRiferimenti, inAggiunta: () => inAggiunta };
+  return { avvia, attiva, chiedi, perRiferimenti, disegna, inAggiunta: () => inAggiunta };
 })();

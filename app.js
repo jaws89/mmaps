@@ -18,7 +18,8 @@
   }
 
   // --- Mettere partenza e arrivo ---
-  async function imposta(tipo, punto, nome) {
+  // ricalcola = false quando riapriamo un percorso salvato (è già calcolato).
+  async function imposta(tipo, punto, nome, ricalcola = true) {
     punti[tipo] = punto;
     Mappa.metti(tipo, punto);
     if (nome) {
@@ -30,7 +31,7 @@
       });
     }
     Preferiti.aggiorna(); // mostra "+ Salva questo indirizzo" se serve
-    calcolaPresto();
+    if (ricalcola) calcolaPresto();
   }
 
   Mappa.mappa.on("click", (e) => {
@@ -49,8 +50,79 @@
   ["partenza", "arrivo"].forEach((tipo) => {
     Mappa.quandoSposti(tipo, (ll) => imposta(tipo, [ll.lng, ll.lat]));
 
+    // --- Suggerimenti mentre scrivi: via e civico, con il comune ---
+    const campo = campi[tipo];
+    const lista = $("suggerimenti-" + tipo);
+    let timer = null, controllo = null, luoghi = [], scelto = -1;
+
+    function chiudiSuggerimenti() {
+      lista.hidden = true;
+      lista.innerHTML = "";
+      campo.setAttribute("aria-expanded", "false");
+      campo.removeAttribute("aria-activedescendant");
+      luoghi = [];
+      scelto = -1;
+    }
+    function mostraSuggerimenti() {
+      lista.innerHTML = "";
+      luoghi.forEach((l, i) => {
+        const li = document.createElement("li");
+        li.id = `suggerimento-${tipo}-${i}`;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", String(i === scelto));
+        const titolo = document.createElement("span");
+        titolo.className = "azione";
+        titolo.textContent = l.titolo;
+        const dettaglio = document.createElement("span");
+        dettaglio.className = "vicino";
+        dettaglio.textContent = l.dettaglio;
+        li.append(titolo, dettaglio);
+        li.addEventListener("mousedown", (e) => e.preventDefault()); // il campo resta attivo
+        li.addEventListener("click", () => scegli(l));
+        lista.appendChild(li);
+      });
+      lista.hidden = luoghi.length === 0;
+      campo.setAttribute("aria-expanded", String(luoghi.length > 0));
+      if (scelto >= 0) campo.setAttribute("aria-activedescendant", `suggerimento-${tipo}-${scelto}`);
+    }
+    function scegli(l) {
+      chiudiSuggerimenti();
+      Mappa.vaiA(l.punto);
+      imposta(tipo, l.punto, l.nome);
+    }
+
+    campo.addEventListener("input", () => {
+      clearTimeout(timer);
+      const testo = campo.value.trim();
+      if (testo.length < 3) { chiudiSuggerimenti(); return; }
+      // Aspettiamo una piccola pausa nella scrittura, per non chiedere a ogni lettera.
+      timer = setTimeout(async () => {
+        if (controllo) controllo.abort();
+        controllo = new AbortController();
+        try {
+          luoghi = await Mappa.suggerisci(testo, controllo.signal);
+          scelto = -1;
+          mostraSuggerimenti();
+        } catch (err) {
+          if (err.name !== "AbortError") chiudiSuggerimenti();
+        }
+      }, 300);
+    });
+    campo.addEventListener("keydown", (e) => {
+      if (lista.hidden) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); scelto = Math.min(scelto + 1, luoghi.length - 1); mostraSuggerimenti(); }
+      if (e.key === "ArrowUp") { e.preventDefault(); scelto = Math.max(scelto - 1, 0); mostraSuggerimenti(); }
+      if (e.key === "Enter" && scelto >= 0) { e.preventDefault(); scegli(luoghi[scelto]); }
+      if (e.key === "Escape") { e.preventDefault(); chiudiSuggerimenti(); }
+    });
+    campo.addEventListener("blur", () => setTimeout(chiudiSuggerimenti, 150));
+
     $("form-" + tipo).addEventListener("submit", async (e) => {
       e.preventDefault();
+      clearTimeout(timer);
+      // Se c'è già un elenco, "Cerca" prende il primo suggerimento.
+      if (luoghi.length) { scegli(luoghi[0]); return; }
+      chiudiSuggerimenti();
       const testo = campi[tipo].value.trim();
       if (!testo) return;
       scriviStato("Cerco l'indirizzo…");
@@ -75,6 +147,7 @@
       if (!punti.partenza || !punti.arrivo) Mappa.vaiA(punto);
       imposta(tipo, punto, nome);
     },
+    avvisa: scriviStato,
   });
 
   // --- Cursore e interruttore ---
@@ -102,6 +175,7 @@
     $("frasi").hidden = true;
     fermaVoce();
     $("ascolta").hidden = true;
+    nascondiSalva();
     ultimo = null;
     scriviStato("Scegli la partenza. Fai clic sulla mappa o cerca un indirizzo.");
   });
@@ -117,7 +191,7 @@
       : "Scegli la partenza. Fai clic sulla mappa o cerca un indirizzo.");
   });
   // Quando aggiungi o togli una nota, le frasi del percorso si aggiornano.
-  Note.avvia(() => { if (punti.partenza && punti.arrivo) calcolaPresto(); });
+  Note.avvia(() => { if (punti.partenza && punti.arrivo) calcolaPresto(); }, scriviStato);
 
   // --- Voce: "Ascolta il percorso" ---
   const pulsanteAscolta = $("ascolta");
@@ -158,6 +232,209 @@
     );
   });
 
+  // --- Mostrare un percorso (appena calcolato o riaperto) ---
+  function scriviNumeri(risultato) {
+    $("n-svolte").textContent = risultato.contate;
+    const km = risultato.lunghezza / 1000;
+    if (km < 1) {
+      $("lunghezza").textContent = Math.round(risultato.lunghezza);
+      $("unita").textContent = "m";
+    } else {
+      $("lunghezza").textContent = km.toFixed(1).replace(".", ",");
+      $("unita").textContent = "km";
+    }
+    $("numeri").hidden = false;
+  }
+
+  // giaSalvato = true quando lo riapriamo da "I miei percorsi".
+  function mostra(risultato, frase, giaSalvato = false) {
+    const vai = (i) => Mappa.vaiA(risultato.svolte[i].punto);
+    Mappa.mettiSvolte(risultato.svolte, vai);
+    Mappa.mettiRiferimenti(risultato.svolte.map((s) => ({
+      riferimento: s.riferimento || null, semaforo: s.semaforo || null,
+    })));
+    scriviNumeri(risultato);
+    Svolte.scriviElenco($("elenco"), risultato, vai);
+    Svolte.scriviFrasi($("frasi-testo"), risultato.frasi);
+    ultimo = { risultato, vai };
+    $("ascolta").hidden = !Voce.disponibile;
+    $("salva-percorso").hidden = giaSalvato;
+    $("frasi").hidden = false;
+    scriviStato(frase);
+  }
+
+  // --- Salva e invia al telefono ---
+  function nascondiSalva() {
+    $("salva-percorso").hidden = true;
+  }
+
+  // Un tocco solo: niente nome da scrivere. Il nome è l'indirizzo di arrivo.
+  $("salva-percorso").addEventListener("click", () => {
+    if (!Archivio.chi()) {
+      scriviStato("Per mandarlo al telefono, prima fai l'accesso: scrivi la tua email a sinistra, sotto Ricomincia.", true);
+      $("email").focus();
+      return;
+    }
+    salvaPercorso();
+  });
+
+  const sei = (n) => Math.round(n * 1e6) / 1e6; // 6 decimali bastano (circa 10 cm)
+
+  async function salvaPercorso() {
+    if (!ultimo) return;
+    const nome = (campi.arrivo.value.trim() || "Percorso").slice(0, 60);
+    $("salva-percorso").hidden = true; // niente doppioni con un secondo tocco
+    const r = ultimo.risultato;
+    const dati = {
+      coordinate: r.coordinate.map((c) => [sei(c[0]), sei(c[1])]),
+      svolte: r.svolte.map((s) => ({
+        punto: s.punto, km: s.km, testo: s.testo, dopo: s.dopo, angolo: s.angolo,
+        rotonda: s.rotonda, leggera: s.leggera, numero: s.numero, via: s.via || null,
+        riferimento: s.riferimento || null, semaforo: s.semaforo || null, piazza: s.piazza || null,
+      })),
+      viaPartenza: r.viaPartenza, finale: r.finale,
+      contate: r.contate, leggere: r.leggere, lunghezza: r.lunghezza,
+    };
+    scriviStato("Lo mando al telefono…");
+    try {
+      await Archivio.percorsi.salva({
+        nome,
+        partenza: { punto: punti.partenza, nome: campi.partenza.value },
+        arrivo: { punto: punti.arrivo, nome: campi.arrivo.value },
+        impostazioni: { cursore: Number(cursore.value), parchi: parchi.checked },
+        svolte: r.contate,
+        lunghezza: Math.round(r.lunghezza),
+        dati,
+      });
+      scriviStato(`Mandato: "${nome}". È in "I miei percorsi". Il telefono lo riceverà con l'app (fase 5).`);
+      aggiornaPercorsi();
+    } catch (e) {
+      console.error(e);
+      $("salva-percorso").hidden = false;
+      scriviStato("Non riesco a mandarlo. Controlla internet e riprova.", true);
+    }
+  }
+
+  // --- I miei percorsi ---
+  const dataScritta = (d) => new Date(d).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" });
+
+  async function aggiornaPercorsi() {
+    if (!Archivio.chi()) { $("percorsi").hidden = true; return; }
+    $("percorsi").hidden = false;
+    let lista = [];
+    try {
+      lista = await Archivio.percorsi.elenca();
+    } catch (e) {
+      console.error(e);
+      $("percorsi-vuoto").textContent = "Non riesco a leggere i percorsi. Riprova tra poco.";
+      $("percorsi-vuoto").hidden = false;
+      return;
+    }
+    $("percorsi-vuoto").textContent = "Non hai ancora salvato nessun percorso.";
+    $("percorsi-vuoto").hidden = lista.length > 0;
+    const ul = $("percorsi-elenco");
+    ul.innerHTML = "";
+    for (const p of lista) {
+      const li = document.createElement("li");
+      li.className = "percorso";
+      const testo = document.createElement("span");
+      testo.className = "percorso-testo";
+      const nome = document.createElement("span");
+      nome.className = "azione";
+      nome.textContent = p.nome;
+      const info = document.createElement("span");
+      info.className = "vicino";
+      info.textContent = `${dataScritta(p.creato)}, ${p.svolte} svolte, ${Svolte.metriScritti(p.lunghezza)}`;
+      testo.append(nome, info);
+      const cancella = document.createElement("button");
+      cancella.type = "button";
+      cancella.className = "chip-togli";
+      cancella.textContent = "×";
+      cancella.setAttribute("aria-label", `Cancella ${p.nome}`);
+      cancella.title = `Cancella ${p.nome}`;
+      cancella.addEventListener("click", async (e) => {
+        e.stopPropagation(); // non deve aprire il percorso
+        if (!confirm(`Cancellare il percorso "${p.nome}"? Non si potrà recuperare.`)) return;
+        try { await Archivio.percorsi.cancella(p.id); } catch { scriviStato("Non riesco a cancellare. Riprova.", true); }
+        aggiornaPercorsi();
+      });
+      li.append(testo, cancella);
+      li.addEventListener("click", () => apriPercorso(p.id));
+      ul.appendChild(li);
+    }
+  }
+
+  async function apriPercorso(id) {
+    scriviStato("Apro il percorso…");
+    let p;
+    try {
+      p = await Archivio.percorsi.apri(id);
+    } catch (e) {
+      console.error(e);
+      scriviStato("Non riesco ad aprire il percorso. Riprova.", true);
+      return;
+    }
+    numeroCalcolo++; // ferma un eventuale calcolo in corso
+    clearTimeout(attesa);
+    fermaVoce();
+    nascondiSalva();
+    cursore.value = p.impostazioni.cursore;
+    parchi.checked = !!p.impostazioni.parchi;
+    imposta("partenza", p.partenza.punto, p.partenza.nome, false);
+    imposta("arrivo", p.arrivo.punto, p.arrivo.nome, false);
+    const r = p.dati;
+    await Mappa.disegnaPercorso(r.coordinate);
+    Mappa.inquadra(r.coordinate);
+    mostra(r, `Percorso "${p.nome}", salvato il ${dataScritta(p.creato)}.`, true);
+    $("mappa").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // --- Accesso ---
+  function aggiornaAccesso(u) {
+    $("form-accesso").hidden = !!u;
+    $("dentro").hidden = !u;
+    $("chi").textContent = u ? u.email : "";
+  }
+
+  async function caricaListe() {
+    try {
+      await Promise.all([Archivio.preferiti.carica(), Archivio.note.carica()]);
+    } catch (e) {
+      console.error(e);
+      scriviStato("Non riesco a leggere preferiti e note dal database. Riprova tra poco.", true);
+    }
+    Preferiti.aggiorna();
+    Note.disegna();
+    aggiornaPercorsi();
+  }
+
+  $("form-accesso").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("email").value.trim();
+    if (!email) { $("email").focus(); return; }
+    scriviStato("Mando l'email…");
+    try {
+      await Archivio.mandaLink(email);
+      scriviStato(`Ti ho mandato un'email a ${email}. Aprila e tocca il link: tornerai qui, già dentro.`);
+    } catch (err) {
+      console.error(err);
+      scriviStato("Non riesco a mandare l'email. Riprova tra qualche minuto.", true);
+    }
+  });
+  $("esci").addEventListener("click", () => Archivio.esci());
+
+  Archivio.quandoCambia(async (u) => {
+    aggiornaAccesso(u);
+    await caricaListe();
+    if (u) scriviStato(`Sei dentro. Ora puoi salvare i percorsi.`);
+  });
+
+  (async () => {
+    const u = await Archivio.avvia();
+    aggiornaAccesso(u);
+    await caricaListe();
+  })();
+
   // --- Calcolo ---
   function calcolaPresto() {
     clearTimeout(attesa);
@@ -176,6 +453,7 @@
     const mio = ++numeroCalcolo;
     fermaVoce();
     $("ascolta").hidden = true;
+    nascondiSalva();
     scriviStato("Calcolo il percorso…");
     try {
       const percorso = await Percorso.calcola(punti.partenza, punti.arrivo, {
@@ -185,21 +463,13 @@
       if (mio !== numeroCalcolo) return; // nel frattempo è partito un calcolo più nuovo
 
       const risultato = Svolte.prepara(percorso);
+      risultato.lunghezza = percorso.lunghezza;
       await Mappa.disegnaPercorso(percorso.coordinate);
       Mappa.inquadra(percorso.coordinate);
       const vai = (i) => Mappa.vaiA(risultato.svolte[i].punto);
       Mappa.mettiSvolte(risultato.svolte, vai);
 
-      $("n-svolte").textContent = risultato.contate;
-      const km = percorso.lunghezza / 1000;
-      if (km < 1) {
-        $("lunghezza").textContent = Math.round(percorso.lunghezza);
-        $("unita").textContent = "m";
-      } else {
-        $("lunghezza").textContent = km.toFixed(1).replace(".", ",");
-        $("unita").textContent = "km";
-      }
-      $("numeri").hidden = false;
+      scriviNumeri(risultato);
       Svolte.scriviElenco($("elenco"), risultato, vai);
       $("frasi").hidden = true; // le frasi tornano quando arrivano nomi e riferimenti
 
@@ -225,16 +495,10 @@
       const trovati = [...(osm ? osm.riferimenti : []), ...Note.perRiferimenti()];
       const scelte = Riferimenti.scegli(risultato.svolte, trovati, risultato);
       risultato.svolte.forEach((s, i) => Object.assign(s, scelte[i]));
-      Mappa.mettiRiferimenti(scelte);
       if (!osm) {
         fraseFinale = "I riferimenti non sono arrivati: i server di OpenStreetMap sono occupati. Riprova tra poco.";
       }
-      Svolte.scriviElenco($("elenco"), risultato, vai);
-      Svolte.scriviFrasi($("frasi-testo"), risultato.frasi);
-      ultimo = { risultato, vai };
-      $("ascolta").hidden = !Voce.disponibile;
-      $("frasi").hidden = false;
-      scriviStato(fraseFinale);
+      mostra(risultato, fraseFinale);
     } catch (e) {
       if (mio !== numeroCalcolo) return;
       console.error(e);
