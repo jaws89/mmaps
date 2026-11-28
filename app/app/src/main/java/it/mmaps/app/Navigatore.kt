@@ -1,0 +1,152 @@
+package it.mmaps.app
+
+// MMaps – il navigatore: segue il GPS lungo il percorso e fa parlare la voce al momento giusto.
+// Fase 5: con lo schermo acceso. Schermo spento e telefono in tasca arrivano nella fase 6.
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.hypot
+
+data class StatoNavigazione(
+    val attivo: Boolean = false,
+    val percorsi: Double = 0.0,           // metri fatti lungo il percorso
+    val prossima: Int? = null,            // indice della prossima svolta
+    val distanzaSvolta: Double? = null,   // metri alla prossima svolta
+    val fuoriPercorso: Boolean = false,
+    val gpsTrovato: Boolean = false,
+)
+
+class Navigatore(private val ctx: Context, private val p: Percorso) {
+    private val coord = p.dati.coordinate
+    private val progressivo = DoubleArray(coord.size).also { arr ->
+        for (i in 1 until coord.size) arr[i] = arr[i - 1] + metriTra(coord[i - 1], coord[i])
+    }
+    private val annunci = Frasi.annunci(p)
+    private val detti = mutableSetOf<String>()
+    private var ultimoSegmento = 0
+
+    private val _stato = MutableStateFlow(StatoNavigazione())
+    val stato: StateFlow<StatoNavigazione> = _stato
+
+    private val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val coda = Channel<Annuncio>(Channel.UNLIMITED)
+    private var lettore: Job? = null
+    private val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private var avvisatoFuori = false
+
+    private val ascolta = LocationListener { posizione -> aggiorna(posizione) }
+
+    @SuppressLint("MissingPermission")
+    fun parti() {
+        _stato.value = StatoNavigazione(attivo = true)
+        // La voce legge le frasi una alla volta, in ordine.
+        lettore = ambito.launch {
+            for (a in coda) runCatching { Voce.suona(ctx, Archivio.audio(ctx, p, a)) }
+        }
+        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, ascolta, Looper.getMainLooper())
+    }
+
+    fun ferma() {
+        lm.removeUpdates(ascolta)
+        lettore?.cancel()
+        Voce.ferma()
+        _stato.value = _stato.value.copy(attivo = false)
+    }
+
+    private fun aggiorna(pos: Location) {
+        if (pos.accuracy > 40) return // GPS ancora impreciso: aspettiamo
+        val qui = listOf(pos.longitude, pos.latitude)
+        val (fatti, distanza) = proietta(qui)
+        val fuori = distanza > 50
+
+        // Prossima svolta
+        val prossima = p.dati.svolte.indexOfFirst { it.km > fatti - 10 }.takeIf { it >= 0 }
+        _stato.value = StatoNavigazione(
+            attivo = true,
+            percorsi = fatti,
+            prossima = prossima,
+            distanzaSvolta = prossima?.let { p.dati.svolte[it].km - fatti },
+            fuoriPercorso = fuori,
+            gpsTrovato = true,
+        )
+
+        if (fuori) {
+            // Fuori percorso: un avviso, poi silenzio finché non rientri (fase 6: indicazioni per rientrare).
+            if (!avvisatoFuori) { avvisatoFuori = true; diFrase("fuori", "Sei fuori dal percorso. Torna sulla strada arancione.") }
+            return
+        }
+        avvisatoFuori = false
+
+        // Le frasi da dire adesso (quelle già superate da poco, non quelle vecchie).
+        for (a in annunci) {
+            if (a.chiave in detti) continue
+            if (fatti >= a.km && fatti - a.km < 120) {
+                detti += a.chiave
+                coda.trySend(a)
+            } else if (fatti - a.km >= 120) {
+                detti += a.chiave // superata da tempo: non la diciamo più
+            }
+        }
+    }
+
+    // Frase non preparata prima (rara): la prepariamo al volo.
+    private fun diFrase(chiave: String, testo: String) {
+        ambito.launch {
+            val f = java.io.File(ctx.cacheDir, "frase-$chiave-${Voce.scelta(ctx)}.pcm")
+            runCatching { Voce.prepara(ctx, testo, f); Voce.suona(ctx, f) }
+        }
+    }
+
+    /** Dove sono lungo il percorso: (metri fatti, distanza dalla linea). */
+    private fun proietta(qui: List<Double>): Pair<Double, Double> {
+        var migliore = Double.MAX_VALUE
+        var fatti = 0.0
+        var segmento = ultimoSegmento
+        // Cerchiamo vicino all'ultimo punto, un po' indietro e parecchio avanti.
+        val da = maxOf(0, ultimoSegmento - 20)
+        val a = minOf(coord.size - 1, ultimoSegmento + 200)
+        for (i in da until a) {
+            val (d, t) = distanzaSegmento(qui, coord[i], coord[i + 1])
+            if (d < migliore) {
+                migliore = d
+                fatti = progressivo[i] + t * (progressivo[i + 1] - progressivo[i])
+                segmento = i
+            }
+        }
+        ultimoSegmento = segmento
+        return fatti to migliore
+    }
+
+    companion object {
+        private const val M_LAT = 111320.0
+
+        fun metriTra(a: List<Double>, b: List<Double>): Double {
+            val mLon = M_LAT * cos(Math.toRadians(a[1]))
+            return hypot((b[0] - a[0]) * mLon, (b[1] - a[1]) * M_LAT)
+        }
+
+        /** Distanza di un punto da un segmento, e a che punto del segmento (0..1). */
+        fun distanzaSegmento(p: List<Double>, a: List<Double>, b: List<Double>): Pair<Double, Double> {
+            val mLon = M_LAT * cos(Math.toRadians(p[1]))
+            val ax = (a[0] - p[0]) * mLon; val ay = (a[1] - p[1]) * M_LAT
+            val bx = (b[0] - p[0]) * mLon; val by = (b[1] - p[1]) * M_LAT
+            val dx = bx - ax; val dy = by - ay
+            val l2 = dx * dx + dy * dy
+            val t = if (l2 == 0.0) 0.0 else (-(ax * dx + ay * dy) / l2).coerceIn(0.0, 1.0)
+            return hypot(ax + t * dx, ay + t * dy) to t
+        }
+    }
+}

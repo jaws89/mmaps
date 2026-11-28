@@ -68,3 +68,18 @@ revoke all on public.percorsi, public.preferiti, public.note from anon;
 create index if not exists percorsi_utente_creato on public.percorsi (utente, creato desc);
 create index if not exists preferiti_utente on public.preferiti (utente);
 create index if not exists note_utente on public.note (utente);
+
+-- I telefoni dove mandare le notifiche "Nuovo percorso" (il "numero" Firebase di ogni telefono).
+create table if not exists public.dispositivi (
+  id         uuid primary key default gen_random_uuid(),
+  utente     uuid not null default auth.uid() references auth.users on delete cascade,
+  token      text not null unique,
+  aggiornato timestamptz not null default now()
+);
+alter table public.dispositivi enable row level security;
+drop policy if exists "solo le mie righe" on public.dispositivi;
+create policy "solo le mie righe" on public.dispositivi
+  for all to authenticated
+  using (utente = (select auth.uid())) with check (utente = (select auth.uid()));
+grant select, insert, update, delete on public.dispositivi to authenticated;
+revoke all on public.dispositivi from anon;

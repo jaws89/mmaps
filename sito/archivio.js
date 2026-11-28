@@ -132,6 +132,12 @@ const Archivio = (() => {
       const { error } = await db.from("percorsi").delete().eq("id", id);
       if (error) throw error;
     },
+    // Avvisa il telefono: "Nuovo percorso". Restituisce quanti telefoni ha avvisato.
+    async avvisaTelefono(id) {
+      const { data, error } = await db.functions.invoke("manda-notifica", { body: { percorso_id: id } });
+      if (error) throw error;
+      return data && data.mandati || 0;
+    },
   };
 
   return { avvia, quandoCambia, chi, mandaLink, esci, preferiti, note, percorsi };
