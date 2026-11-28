@@ -346,7 +346,7 @@
     };
     scriviStato("Lo mando al telefono…");
     try {
-      await Archivio.percorsi.salva({
+      const id = await Archivio.percorsi.salva({
         nome,
         partenza: { punto: punti.partenza, nome: campi.partenza.value },
         arrivo: { punto: punti.arrivo, nome: campi.arrivo.value },
@@ -355,7 +355,12 @@
         lunghezza: Math.round(r.lunghezza),
         dati,
       });
-      scriviStato(`Mandato: "${nome}". È in "I miei percorsi". Il telefono lo riceverà con l'app (fase 5).`);
+      // La notifica al telefono: se non arriva, il percorso c'è comunque quando apri l'app.
+      let telefoni = 0;
+      try { telefoni = await Archivio.percorsi.avvisaTelefono(id); } catch (e) { console.error(e); }
+      scriviStato(telefoni
+        ? `Mandato al telefono: "${nome}". Guarda la notifica.`
+        : `Salvato: "${nome}". Lo trovi nell'app, in "Percorsi recenti".`);
       aggiornaPercorsi();
     } catch (e) {
       console.error(e);
