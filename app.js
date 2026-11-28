@@ -212,6 +212,25 @@
   // Quando aggiungi o togli una nota, le frasi del percorso si aggiornano.
   Note.avvia(() => { if (punti.partenza && punti.arrivo) calcolaPresto(); }, scriviStato);
 
+  // --- Voce: scegliere quale voce, e provarla ---
+  function riempiVoci() {
+    const voci = Voce.elenco();
+    const menu = $("voce");
+    $("scelta-voce").hidden = !voci.length;
+    menu.innerHTML = "";
+    for (const v of voci) {
+      const o = document.createElement("option");
+      o.value = v.nome;
+      o.textContent = v.buffa ? `${v.etichetta} (buffa)` : v.etichetta;
+      o.selected = v.nome === Voce.nome();
+      menu.appendChild(o);
+    }
+  }
+  Voce.seCambiano(riempiVoci);
+  riempiVoci();
+  $("voce").addEventListener("change", () => { Voce.usa($("voce").value); Voce.prova(); });
+  $("prova-voce").addEventListener("click", () => Voce.prova());
+
   // --- Voce: "Ascolta il percorso" ---
   const pulsanteAscolta = $("ascolta");
 

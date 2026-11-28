@@ -510,3 +510,20 @@ input[type="email"]:focus { outline: none; border-color: var(--arancione); }
 }
 .suggerimenti li:hover,
 .suggerimenti li[aria-selected="true"] { background: var(--sfondo); outline: 2px solid var(--arancione); }
+
+/* --- Scelta della voce --- */
+#scelta-voce[hidden] { display: none; }
+select {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  padding: 0 12px;
+  font: inherit;
+  letter-spacing: inherit;
+  word-spacing: inherit;
+  color: var(--testo);
+  background: var(--sfondo);
+  border: 2px solid var(--grigio);
+  border-radius: 16px;
+}
+select:focus { outline: none; border-color: var(--arancione); }
