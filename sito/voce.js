@@ -1,94 +1,93 @@
-// MMaps – legge le frasi del percorso con la voce italiana del computer.
-// Usa la sintesi vocale del browser: è gratis e funziona senza internet.
+// MMaps – la voce del navigatore.
+//
+// Usa le voci naturali di Piper (piper.js): Paola, Serena, Aurora, Ugo.
+// Se Piper non funziona su questo computer, usa la voce del computer (più robotica),
+// così il percorso si sente comunque.
 
 const Voce = (() => {
-  const disponibile = "speechSynthesis" in window;
-  let voce = null;
-  let inCorso = false;
-  const CHIAVE = "mmaps-voce"; // la voce scelta resta su questo computer (ogni computer ha voci sue)
+  const CHIAVE = "mmaps-voce-piper"; // la voce scelta resta su questo computer
+  const PREDEFINITA = "serena";
   const quandoCambiano = [];
+  let avvisa = () => {};
+  let inCorso = false;
 
-  // Le voci italiane migliori, in ordine. Le voci "buffe" del Mac (Grandma, Rocko…)
-  // non vengono scelte da sole, ma si possono scegliere dall'elenco.
-  const PREFERITE = [/premium|enhanced|migliorata|siri/i, /^alice/i, /^federica/i, /^luca/i, /^paola/i, /google/i];
-  const BUFFE = /grandma|grandpa|rocko|eddy|flo|reed|sandy|shelley/i;
+  const disponibile = Piper.disponibile || "speechSynthesis" in window;
 
-  function italiane() {
-    if (!disponibile) return [];
-    return speechSynthesis.getVoices()
-      .filter((v) => v.lang.replace("_", "-").toLowerCase().startsWith("it"));
-  }
-
-  function migliore(elenco) {
-    const serie = elenco.filter((v) => !BUFFE.test(v.name));
-    for (const regola of PREFERITE) {
-      const trovata = serie.find((v) => regola.test(v.name));
-      if (trovata) return trovata;
-    }
-    return serie[0] || elenco[0] || null;
-  }
-
-  function scegliVoce() {
-    const elenco = italiane();
+  function scelta() {
     const salvata = localStorage.getItem(CHIAVE);
-    voce = (salvata && elenco.find((v) => v.name === salvata)) || migliore(elenco);
-    quandoCambiano.forEach((f) => f());
-  }
-  if (disponibile) {
-    scegliVoce();
-    // Alcuni browser caricano le voci dopo un attimo.
-    speechSynthesis.addEventListener("voiceschanged", scegliVoce);
+    return Piper.VOCI.find((v) => v.id === salvata) || Piper.VOCI.find((v) => v.id === PREDEFINITA);
   }
 
-  // Per l'elenco "Voce" nella pagina: i nomi delle voci italiane, le "serie" prima.
-  function elenco() {
-    return italiane()
-      .map((v) => ({
-        nome: v.name,
-        etichetta: v.name.replace(/\s*\(.*\)\s*$/, ""), // "Eddy (italiano (Italia))" → "Eddy"
-        buffa: BUFFE.test(v.name),
-      }))
-      .sort((a, b) => a.buffa - b.buffa || a.nome.localeCompare(b.nome));
+  // --- Voce del computer, solo come riserva ---
+  function vocePc() {
+    if (!("speechSynthesis" in window)) return null;
+    const it = speechSynthesis.getVoices().filter((v) => v.lang.replace("_", "-").toLowerCase().startsWith("it"));
+    return it.find((v) => /premium|enhanced|migliorata/i.test(v.name)) || it.find((v) => /^alice/i.test(v.name)) || it[0] || null;
   }
-  function usa(nome) {
-    localStorage.setItem(CHIAVE, nome);
-    scegliVoce();
+  function leggiConPc(frasi, quandoInizia, allaFine) {
+    if (!("speechSynthesis" in window)) { inCorso = false; allaFine(); return; }
+    const v = vocePc();
+    frasi.forEach((testo, i) => {
+      const u = new SpeechSynthesisUtterance(testo);
+      u.lang = "it-IT";
+      if (v) u.voice = v;
+      u.rate = 0.95;
+      u.onstart = () => quandoInizia(i);
+      if (i === frasi.length - 1) u.onend = () => { inCorso = false; allaFine(); };
+      u.onerror = () => { inCorso = false; allaFine(); };
+      speechSynthesis.speak(u);
+    });
+  }
+
+  // Legge le frasi una dopo l'altra.
+  // quandoInizia(i): quando comincia la frase numero i. allaFine(): quando finisce o la fermi.
+  function leggi(frasi, quandoInizia, allaFine) {
+    if (!frasi.length) return;
+    ferma();
+    inCorso = true;
+    const voce = scelta();
+    if (!Piper.disponibile) { leggiConPc(frasi, quandoInizia, allaFine); return; }
+
+    let primaVolta = true;
+    Piper.leggi(voce.id, frasi, (i) => {
+      if (primaVolta) { primaVolta = false; avvisa(""); }
+      quandoInizia(i);
+    }, (parte) => {
+      avvisa(`Scarico la voce ${voce.nome}: ${Math.round(parte * 100)}%. Serve solo la prima volta.`);
+    }).then(() => {
+      if (inCorso) { inCorso = false; allaFine(); }
+    }).catch((errore) => {
+      console.error(errore);
+      if (!inCorso) return;
+      avvisa(`La voce ${voce.nome} non funziona su questo computer: uso la voce del computer.`);
+      leggiConPc(frasi, quandoInizia, allaFine);
+    });
+  }
+
+  function ferma() {
+    inCorso = false;
+    Piper.ferma();
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+  }
+
+  // --- Per la scelta "Voce navigatore" nella pagina ---
+  function elenco() {
+    return Piper.VOCI.map((v) => ({ nome: v.id, etichetta: `${v.nome} (${v.descrizione})` }));
+  }
+  function usa(id) {
+    localStorage.setItem(CHIAVE, id);
+    quandoCambiano.forEach((f) => f());
   }
   function prova() {
     leggi(["Dopo 300 metri, al semaforo, dove c'è la farmacia sulla destra, gira a destra in via della Moscova."],
       () => {}, () => {});
   }
   function seCambiano(funzione) { quandoCambiano.push(funzione); }
-
-  // Legge le frasi una dopo l'altra.
-  // quandoInizia(i): chiamata quando comincia la frase numero i.
-  // allaFine(): chiamata quando ha finito o quando la fermi.
-  function leggi(frasi, quandoInizia, allaFine) {
-    if (!disponibile || !frasi.length) return;
-    ferma();
-    inCorso = true;
-    frasi.forEach((testo, i) => {
-      const u = new SpeechSynthesisUtterance(testo);
-      u.lang = "it-IT";
-      if (voce) u.voice = voce;
-      u.rate = 0.95; // un po' più lenta del normale, per ricordare meglio
-      u.onstart = () => quandoInizia(i);
-      if (i === frasi.length - 1) {
-        u.onend = () => { inCorso = false; allaFine(); };
-      }
-      u.onerror = () => { inCorso = false; allaFine(); };
-      speechSynthesis.speak(u);
-    });
-  }
-
-  function ferma() {
-    if (!disponibile) return;
-    inCorso = false;
-    speechSynthesis.cancel();
-  }
+  // messaggio(testo): per scrivere nella pagina "Scarico la voce…". Testo vuoto = niente da dire.
+  function alProgresso(funzione) { avvisa = funzione; }
 
   return {
-    disponibile, leggi, ferma, prova, elenco, usa, seCambiano,
-    inCorso: () => inCorso, nome: () => voce && voce.name,
+    disponibile, leggi, ferma, prova, elenco, usa, seCambiano, alProgresso,
+    inCorso: () => inCorso, nome: () => scelta().id,
   };
 })();
