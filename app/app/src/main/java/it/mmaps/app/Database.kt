@@ -3,6 +3,7 @@ package it.mmaps.app
 // MMaps – il collegamento al database (Supabase), lo stesso del sito.
 
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.FlowType
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.OTP
@@ -18,19 +19,24 @@ object Database {
     // Le protezioni del database fanno vedere a ognuno solo le sue righe.
     private const val INDIRIZZO = "https://exdwnfjdolonydyqhcmr.supabase.co"
     private const val CHIAVE_PUBBLICA = "sb_publishable_ste2i-YXJCmkhYCBVI2pkQ_lf5JKfAN"
+    private const val PAGINA_APRI_APP = "https://jaws89.github.io/mmaps/apri-app.html"
 
     val client = createSupabaseClient(INDIRIZZO, CHIAVE_PUBBLICA) {
         install(Auth) {
-            // Il link nell'email riapre l'app: mmaps://login
+            // Il link nell'email apre la pagina "Apri l'app" del sito, che riapre l'app: mmaps://login?code=…
             scheme = "mmaps"
             host = "login"
+            // "PKCE": il link porta un codice, che solo questa app può trasformare in accesso.
+            flowType = FlowType.PKCE
         }
         install(Postgrest)
     }
 
     /** Manda l'email con il link per entrare. Il link riapre l'app. */
     suspend fun mandaLink(email: String) {
-        client.auth.signInWith(OTP, redirectUrl = "mmaps://login") {
+        // Android non apre un'app da solo quando un link "rimbalza": per questo il link
+        // passa da una pagina con il pulsante "Apri l'app" (sito/apri-app.html).
+        client.auth.signInWith(OTP, redirectUrl = PAGINA_APRI_APP) {
             this.email = email
         }
     }
