@@ -106,7 +106,7 @@ const Archivio = (() => {
     return { carica, aggiungi, togli, righe: () => righe };
   }
 
-  const preferiti = lista("preferiti", "mmaps-preferiti", "nome, punto");
+  const preferiti = lista("preferiti", "mmaps-preferiti", "nome, punto, indirizzo");
   const note = lista("note", "mmaps-note", "testo, punto");
 
   // --- Percorsi salvati (solo con l'accesso) ---
