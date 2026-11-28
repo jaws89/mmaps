@@ -91,20 +91,35 @@
       imposta(tipo, l.punto, l.nome);
     }
 
+    // I tuoi preferiti che iniziano con quello che scrivi ("ca" → Casa), con l'indirizzo sotto.
+    function preferitiSimili(testo) {
+      const t = testo.toLowerCase();
+      return Archivio.preferiti.righe()
+        .filter((p) => p.nome.toLowerCase().startsWith(t))
+        .map((p) => ({ punto: p.punto, titolo: p.nome, dettaglio: p.indirizzo || "Preferito", nome: p.nome }));
+    }
+
     campo.addEventListener("input", () => {
       clearTimeout(timer);
+      if (controllo) controllo.abort();
       const testo = campo.value.trim();
-      if (testo.length < 3) { chiudiSuggerimenti(); return; }
-      // Aspettiamo una piccola pausa nella scrittura, per non chiedere a ogni lettera.
+      if (!testo) { chiudiSuggerimenti(); return; }
+      // Prima i preferiti: subito, anche dopo una lettera sola.
+      const miei = preferitiSimili(testo);
+      luoghi = miei;
+      scelto = -1;
+      if (miei.length) mostraSuggerimenti(); else chiudiSuggerimenti();
+      if (testo.length < 3) return;
+      // Poi le vie: aspettiamo una piccola pausa nella scrittura, per non chiedere a ogni lettera.
       timer = setTimeout(async () => {
-        if (controllo) controllo.abort();
         controllo = new AbortController();
         try {
-          luoghi = await Mappa.suggerisci(testo, controllo.signal);
+          const vie = await Mappa.suggerisci(testo, controllo.signal);
+          luoghi = [...miei, ...vie].slice(0, 6);
           scelto = -1;
           mostraSuggerimenti();
         } catch (err) {
-          if (err.name !== "AbortError") chiudiSuggerimenti();
+          if (err.name !== "AbortError" && !miei.length) chiudiSuggerimenti();
         }
       }, 300);
     });
@@ -143,6 +158,10 @@
   // --- Preferiti (Casa, Ufficio, …) ---
   Preferiti.avvia({
     puntoAttuale: (tipo) => punti[tipo],
+    indirizzoAttuale: (tipo) => {
+      const testo = campi[tipo].value.trim();
+      return testo && testo !== "Punto sulla mappa" ? testo.slice(0, 120) : null;
+    },
     usa: (tipo, punto, nome) => {
       if (!punti.partenza || !punti.arrivo) Mappa.vaiA(punto);
       imposta(tipo, punto, nome);

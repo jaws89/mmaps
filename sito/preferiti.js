@@ -108,7 +108,9 @@ const Preferiti = (() => {
         for (const p of leggi().filter((p) => p.nome.toLowerCase() === nome.toLowerCase())) {
           await Archivio.preferiti.togli(p.id);
         }
-        await Archivio.preferiti.aggiungi({ nome, punto });
+        // L'indirizzo scritto nel campo ("Via dei Partigiani 5"), per i suggerimenti.
+        const indirizzo = opzioni.indirizzoAttuale ? opzioni.indirizzoAttuale(tipo) : null;
+        await Archivio.preferiti.aggiungi({ nome, punto, indirizzo });
       } catch {
         errore();
         return;
@@ -132,7 +134,7 @@ const Preferiti = (() => {
     return box;
   }
 
-  // opzioni: { puntoAttuale(tipo), usa(tipo, punto, nome), avvisa(testo, errore) }
+  // opzioni: { puntoAttuale(tipo), indirizzoAttuale(tipo), usa(tipo, punto, nome), avvisa(testo, errore) }
   function avvia(o) {
     opzioni = o;
     aggiorna();

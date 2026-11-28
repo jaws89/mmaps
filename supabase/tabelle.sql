@@ -37,6 +37,10 @@ create table if not exists public.note (
   creato  timestamptz not null default now()
 );
 
+-- L'indirizzo del preferito ("Via dei Partigiani 5"), per mostrarlo nei suggerimenti.
+alter table public.preferiti add column if not exists indirizzo text
+  check (indirizzo is null or char_length(indirizzo) <= 120);
+
 -- Protezioni: ognuno vede e cambia solo le sue righe.
 alter table public.percorsi  enable row level security;
 alter table public.preferiti enable row level security;
