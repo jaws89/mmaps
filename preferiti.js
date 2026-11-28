@@ -63,23 +63,46 @@ const Preferiti = (() => {
       zona.appendChild(riga);
     }
 
-    // 2. "Salva", solo se c'è un punto e non è già un preferito
+    // 2. "+ Salva questo indirizzo": sempre visibile sotto la barra di ricerca.
     const punto = opzioni.puntoAttuale(tipo);
-    if (!punto || lista.some((p) => stessoPunto(p.punto, punto))) {
-      inScrittura[tipo] = false;
+    const gia = punto && lista.find((p) => stessoPunto(p.punto, punto));
+    if (inScrittura[tipo] && punto && !gia) {
+      zona.appendChild(moduloNome(tipo, punto));
       return;
     }
-    if (inScrittura[tipo]) {
-      zona.appendChild(moduloNome(tipo, punto));
-    } else {
-      const salva = bottone("+ Salva questo indirizzo", "salva-indirizzo");
-      salva.addEventListener("click", () => {
-        inScrittura[tipo] = true;
-        disegnaTipo(tipo);
-        zona.querySelector("input").focus();
-      });
-      zona.appendChild(salva);
+    inScrittura[tipo] = false;
+    const salva = bottone("+ Salva questo indirizzo", "salva-indirizzo");
+    salva.addEventListener("click", () => {
+      if (!punto) {
+        // Nessun indirizzo ancora: spieghiamo cosa fare.
+        const quale = tipo === "partenza" ? "la partenza" : "l'arrivo";
+        mostraAiuto(zona, `Prima scegli ${quale}: scrivi la via o fai clic sulla mappa.`);
+        document.getElementById(tipo).focus();
+        return;
+      }
+      if (gia) {
+        mostraAiuto(zona, `È già tra i preferiti: "${gia.nome}".`);
+        return;
+      }
+      inScrittura[tipo] = true;
+      disegnaTipo(tipo);
+      zona.querySelector("input").focus();
+    });
+    zona.appendChild(salva);
+  }
+
+  // Un aiuto breve, proprio sotto il pulsante, che sparisce da solo.
+  function mostraAiuto(zona, testo) {
+    let aiuto = zona.querySelector(".aiuto");
+    if (!aiuto) {
+      aiuto = document.createElement("p");
+      aiuto.className = "aiuto vicino";
+      aiuto.setAttribute("role", "status");
+      zona.appendChild(aiuto);
     }
+    aiuto.textContent = testo;
+    clearTimeout(aiuto.timer);
+    aiuto.timer = setTimeout(() => aiuto.remove(), 6000);
   }
 
   // Campo per scrivere il nome, con "Salva" e "Annulla".
