@@ -15,8 +15,8 @@ android {
         applicationId = "it.mmaps.app"
         minSdk = 26          // Android 8 o più nuovo (il Samsung A12 ha Android 11-13)
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // solo i telefoni veri
     }
 

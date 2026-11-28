@@ -50,15 +50,25 @@ private fun stile(dimensione: Int, grassetto: Boolean = false, interlinea: Doubl
     lineHeight = (dimensione * interlinea).sp,
 )
 
+// TUTTI gli stili vanno definiti qui, con la spaziatura in "em":
+// Android, quando anima un testo (per esempio l'etichetta di un campo che si sposta),
+// passa da uno stile all'altro, e non sa mescolare "em" con "sp" (l'app si chiudeva).
 private val Testi = Typography(
     displayLarge = stile(56, true, 1.25),   // distanza alla svolta
+    displayMedium = stile(44, true, 1.25),
+    displaySmall = stile(36, true, 1.25),
     headlineLarge = stile(32, true, 1.25),  // titoli grandi
     headlineMedium = stile(26, true, 1.25),
+    headlineSmall = stile(24, true, 1.25),
     titleLarge = stile(22, true),
     titleMedium = stile(18, true),
+    titleSmall = stile(16, true),
     bodyLarge = stile(18),
     bodyMedium = stile(16),
+    bodySmall = stile(14),
     labelLarge = stile(18, true),
+    labelMedium = stile(16, true),
+    labelSmall = stile(14, true),
 )
 
 @Composable

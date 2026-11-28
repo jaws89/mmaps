@@ -63,6 +63,13 @@ class MainActivity : ComponentActivity() {
                         UltimoErrore()
                         val sessione by Database.client.auth.sessionStatus.collectAsState()
                         val id by aperto
+                        // Modalità prova: solo nella versione per sviluppatori (mai nell'app che installi tu).
+                        val prova = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+                            intent.getBooleanExtra("prova", false)
+                        if (prova && id != null) {
+                            SchermataPercorso(id!!, indietro = { finish() })
+                            return@Box
+                        }
                         when (sessione) {
                             is SessionStatus.Initializing -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                                 CircularProgressIndicator()

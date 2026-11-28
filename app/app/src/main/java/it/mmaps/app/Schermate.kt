@@ -243,8 +243,10 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
             when {
                 errore != null -> Text(errore!!, style = MaterialTheme.typography.bodyLarge)
                 avanzamento != null -> {
-                    Text(avanzamento!!.first, style = MaterialTheme.typography.bodyLarge)
-                    LinearProgressIndicator(progress = { avanzamento!!.second }, Modifier.fillMaxWidth(), color = Arancione)
+                    // Copiamo i valori adesso: la barra li rilegge dopo, quando "avanzamento" può essere già vuoto.
+                    val (testo, parte) = avanzamento!!
+                    Text(testo, style = MaterialTheme.typography.bodyLarge)
+                    LinearProgressIndicator(progress = { parte }, Modifier.fillMaxWidth(), color = Arancione)
                 }
                 p != null && navigatore != null -> PannelloGuida(p, navigatore!!)
                 p != null -> {
