@@ -221,12 +221,23 @@
     for (const v of voci) {
       const o = document.createElement("option");
       o.value = v.nome;
-      o.textContent = v.buffa ? `${v.etichetta} (buffa)` : v.etichetta;
+      o.textContent = v.etichetta;
       o.selected = v.nome === Voce.nome();
       menu.appendChild(o);
     }
   }
   Voce.seCambiano(riempiVoci);
+  // "Scarico la voce Serena: 40%…": la prima volta che una voce parla.
+  let statoPrimaDellaVoce = null;
+  Voce.alProgresso((testo) => {
+    if (testo) {
+      if (statoPrimaDellaVoce === null) statoPrimaDellaVoce = stato.textContent;
+      scriviStato(testo);
+    } else if (statoPrimaDellaVoce !== null) {
+      scriviStato(statoPrimaDellaVoce);
+      statoPrimaDellaVoce = null;
+    }
+  });
   riempiVoci();
   $("voce").addEventListener("change", () => { Voce.usa($("voce").value); Voce.prova(); });
   $("prova-voce").addEventListener("click", () => Voce.prova());
