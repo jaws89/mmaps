@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MMaps – Meno svolte</title>
+  <link rel="icon" href="logo-mmaps.svg" type="image/svg+xml">
+
+  <!-- Font leggibile anche per chi è dislessico -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700&display=swap">
+
+  <!-- MapLibre: disegna la mappa -->
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+  <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+
+  <link rel="stylesheet" href="stile.css">
+</head>
+<body>
+  <header class="testata">
+    <img src="logo-mmaps.svg" alt="" width="48" height="48">
+    <div>
+      <h1>MMaps</h1>
+      <p class="sottotitolo">Meno svolte. Una strada più facile da ricordare.</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="comandi" aria-label="Partenza, arrivo e regole">
+      <form class="campo" id="form-partenza">
+        <label for="partenza">Partenza</label>
+        <div class="riga">
+          <input id="partenza" type="text" autocomplete="off" placeholder="Indirizzo, oppure clic sulla mappa">
+          <button type="submit" class="pulsante secondario">Cerca</button>
+        </div>
+        <div class="preferiti" id="preferiti-partenza" aria-label="Preferiti"></div>
+      </form>
+
+      <form class="campo" id="form-arrivo">
+        <label for="arrivo">Arrivo</label>
+        <div class="riga">
+          <input id="arrivo" type="text" autocomplete="off" placeholder="Indirizzo, oppure clic sulla mappa">
+          <button type="submit" class="pulsante secondario">Cerca</button>
+        </div>
+        <div class="preferiti" id="preferiti-arrivo" aria-label="Preferiti"></div>
+      </form>
+
+      <div class="campo">
+        <label for="svolte">Svolte</label>
+        <input id="svolte" type="range" min="0" max="100" step="1" value="35"
+               aria-valuetext="Poche svolte">
+        <div class="estremi" aria-hidden="true"><span>Poche</span><span>Tante</span></div>
+      </div>
+
+      <div class="campo">
+        <label class="interruttore">
+          <input id="parchi" type="checkbox" role="switch">
+          <span class="binario" aria-hidden="true"></span>
+          <span>Passa nei parchi</span>
+        </label>
+      </div>
+
+      <button type="button" id="nuova-nota" class="pulsante secondario">Nuova nota</button>
+      <button type="button" id="ricomincia" class="pulsante secondario">Ricomincia</button>
+    </section>
+
+    <div id="mappa" aria-label="Mappa"></div>
+
+    <section class="riassunto" aria-live="polite">
+      <h2>Riassunto</h2>
+      <p id="stato">Scegli la partenza. Fai clic sulla mappa o cerca un indirizzo.</p>
+      <div id="numeri" class="numeri" hidden>
+        <div><span id="n-svolte" class="grande">0</span><span>svolte</span></div>
+        <div><span id="lunghezza" class="grande">0</span><span id="unita">km</span></div>
+      </div>
+      <button type="button" id="ascolta" class="pulsante principale" hidden>Ascolta il percorso</button>
+      <ol id="elenco" class="elenco"></ol>
+      <details id="frasi" class="frasi" hidden>
+        <summary>Il percorso in frasi</summary>
+        <div id="frasi-testo"></div>
+      </details>
+    </section>
+  </main>
+
+  <script src="mappa.js"></script>
+  <script src="percorso.js"></script>
+  <script src="osm.js"></script>
+  <script src="nomi.js"></script>
+  <script src="riferimenti.js"></script>
+  <script src="svolte.js"></script>
+  <script src="voce.js"></script>
+  <script src="preferiti.js"></script>
+  <script src="note.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
