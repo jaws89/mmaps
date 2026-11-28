@@ -90,7 +90,8 @@ main {
   grid-template-columns: 380px 1fr;
   grid-template-areas:
     "comandi mappa"
-    "comandi riassunto";
+    "comandi riassunto"
+    "comandi percorsi";
   gap: 24px;
   padding: 0 24px 24px;
 }
@@ -101,7 +102,7 @@ main {
 @media (max-width: 900px) {
   main {
     grid-template-columns: 1fr;
-    grid-template-areas: "comandi" "mappa" "riassunto";
+    grid-template-areas: "comandi" "mappa" "riassunto" "percorsi";
     padding: 0 16px 16px;
   }
 }
@@ -444,3 +445,68 @@ input[type="range"] {
 .maplibregl-popup-tip { border-top-color: var(--carta) !important; border-bottom-color: var(--carta) !important; }
 .finestra-nota { display: flex; flex-direction: column; gap: 8px; min-width: 260px; }
 .finestra-nota .riga .pulsante { flex: 1; }
+
+/* --- Fase 4: accesso, salvataggio, "I miei percorsi" --- */
+.accesso { border-top: 2px solid var(--grigio-chiaro); padding-top: 24px; }
+.accesso form[hidden], .accesso div[hidden] { display: none; }
+input[type="email"] {
+  min-height: 56px;
+  padding: 0 16px;
+  font: inherit;
+  letter-spacing: inherit;
+  word-spacing: inherit;
+  color: var(--testo);
+  background: var(--sfondo);
+  border: 2px solid var(--grigio);
+  border-radius: 16px;
+}
+input[type="email"]:focus { outline: none; border-color: var(--arancione); }
+
+#salva-percorso { align-self: flex-start; }
+#salva-percorso[hidden] { display: none; }
+@media (max-width: 900px) { #salva-percorso { align-self: stretch; } }
+
+.percorsi {
+  grid-area: percorsi;
+  background: var(--carta);
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.percorsi[hidden] { display: none; }
+.percorso { justify-content: space-between; }
+.percorso-testo { display: flex; flex-direction: column; gap: 4px; }
+.percorso .chip-togli {
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* --- Suggerimenti mentre scrivi (via e civico, con il comune) --- */
+.suggerimenti {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--carta);
+  border: 2px solid var(--bordo);
+  border-radius: 16px;
+}
+.suggerimenti[hidden] { display: none; }
+.suggerimenti li {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 56px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.suggerimenti li:hover,
+.suggerimenti li[aria-selected="true"] { background: var(--sfondo); outline: 2px solid var(--arancione); }

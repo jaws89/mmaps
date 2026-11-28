@@ -138,7 +138,7 @@ const Mappa = (() => {
     mappa.flyTo({ center: punto, zoom: 17, duration: 700 });
   }
 
-  // --- Ricerca indirizzi (Nominatim di OpenStreetMap) ---
+  // --- Nome del punto dopo un clic (Nominatim di OpenStreetMap) ---
   // Regola d'uso di Nominatim: al massimo una richiesta al secondo.
   let ultimaRichiesta = 0;
   async function aspettaTurno() {
@@ -147,23 +147,91 @@ const Mappa = (() => {
     ultimaRichiesta = Date.now();
   }
 
-  async function cercaIndirizzo(testo) {
-    await aspettaTurno();
-    const url = new URL("https://nominatim.openstreetmap.org/search");
+  // --- Suggerimenti mentre scrivi (Photon, basato su OpenStreetMap) ---
+  // Nominatim non permette i suggerimenti mentre si scrive: per quelli usiamo Photon.
+  // Cerchiamo solo intorno a Milano; poi mettiamo prima Milano, poi i comuni più vicini.
+  const ZONA_MILANO = "8.7,45.2,9.6,45.8"; // ovest, sud, est, nord
+  // Fermate di bus e tram: hanno nomi come "Via Moscova - Corso Porta Nuova" e confondono.
+  const DA_SALTARE = ["bus_stop", "platform", "stop_position", "tram_stop", "stop"];
+
+  function distanzaDaMilano(p) {
+    const dx = (p[0] - MILANO[0]) * 78000, dy = (p[1] - MILANO[1]) * 111000;
+    return Math.hypot(dx, dy);
+  }
+
+  // Dal risultato di Photon a { punto, titolo, comune, nome (da mettere nel campo) }
+  function descriviLuogo(f) {
+    const p = f.properties;
+    const indirizzo = p.street ? (p.housenumber ? `${p.street} ${p.housenumber}` : p.street) : null;
+    const comune = p.city || p.town || p.village || p.county || "";
+    let titolo, dettaglio, ordine;
+    if (p.type === "house" && !p.name && indirizzo) {
+      ordine = 0;                  // prima gli indirizzi con il civico
+      titolo = indirizzo;          // un civico: "Via della Moscova 18"
+      dettaglio = comune;
+    } else if (p.name) {
+      ordine = p.type === "street" ? 1 : 2; // poi le vie, poi negozi e luoghi
+      titolo = p.name;             // una via, oppure un luogo con un nome
+      dettaglio = indirizzo && p.type === "house" ? `${indirizzo}, ${comune}` : comune;
+    } else {
+      return null;
+    }
+    return {
+      punto: f.geometry.coordinates,
+      titolo,
+      dettaglio,
+      comune,
+      ordine,
+      nome: titolo,
+    };
+  }
+
+  // Restituisce fino a 5 luoghi. segnale: per annullare una ricerca vecchia.
+  async function suggerisci(testo, segnale) {
+    const url = new URL("https://photon.komoot.io/api/");
     url.searchParams.set("q", testo);
-    url.searchParams.set("format", "jsonv2");
-    url.searchParams.set("limit", "1");
-    url.searchParams.set("addressdetails", "1");
-    url.searchParams.set("countrycodes", "it");
-    url.searchParams.set("accept-language", "it");
-    // Preferisce i risultati intorno a Milano, senza escludere il resto.
-    url.searchParams.set("viewbox", "8.95,45.62,9.45,45.33");
-    const risposta = await fetch(url);
+    url.searchParams.set("lat", MILANO[1]);
+    url.searchParams.set("lon", MILANO[0]);
+    url.searchParams.set("bbox", ZONA_MILANO);
+    url.searchParams.set("limit", "12");
+    const risposta = await fetch(url, { signal: segnale });
     if (!risposta.ok) throw new Error("ricerca");
-    const risultati = await risposta.json();
-    if (!risultati.length) return null;
-    const r = risultati[0];
-    return { punto: [Number(r.lon), Number(r.lat)], nome: nomeBreve(r, true) };
+    const dati = await risposta.json();
+
+    const visti = new Set();
+    const luoghi = [];
+    for (const f of dati.features || []) {
+      if (DA_SALTARE.includes(f.properties.osm_value)) continue;
+      const l = descriviLuogo(f);
+      if (!l) continue;
+      const candidati = [l];
+      // Un negozio con il civico ("Teatro Elfo Puccini, Corso Buenos Aires 33"):
+      // aggiungiamo anche l'indirizzo da solo, nello stesso punto.
+      const p = f.properties;
+      if (l.ordine === 2 && p.street && p.housenumber) {
+        candidati.unshift({ ...l, titolo: `${p.street} ${p.housenumber}`, dettaglio: l.comune,
+          nome: `${p.street} ${p.housenumber}`, ordine: 0 });
+      }
+      for (const c of candidati) {
+        const chiave = (c.titolo + "|" + c.dettaglio).toLowerCase(); // la stessa via in più pezzi
+        if (visti.has(chiave)) continue;
+        visti.add(chiave);
+        luoghi.push(c);
+      }
+    }
+    // Prima Milano, poi gli altri comuni dal più vicino.
+    // Dentro ogni gruppo: indirizzi con civico, poi vie, poi negozi e luoghi.
+    const milano = luoghi.filter((l) => l.comune === "Milano")
+      .sort((a, b) => a.ordine - b.ordine);
+    const altri = luoghi.filter((l) => l.comune !== "Milano")
+      .sort((a, b) => a.ordine - b.ordine || distanzaDaMilano(a.punto) - distanzaDaMilano(b.punto));
+    return [...milano, ...altri].slice(0, 5);
+  }
+
+  // "Cerca" senza scegliere un suggerimento: prende il primo.
+  async function cercaIndirizzo(testo) {
+    const luoghi = await suggerisci(testo);
+    return luoghi.length ? luoghi[0] : null;
   }
 
   async function nomeDelPunto(punto) {
@@ -196,6 +264,6 @@ const Mappa = (() => {
   return {
     mappa, metti, togli, quandoSposti, mettiSvolte, mettiRiferimenti,
     disegnaPercorso, cancellaPercorso, inquadra, vaiA,
-    cercaIndirizzo, nomeDelPunto, aspettaTurno,
+    cercaIndirizzo, suggerisci, nomeDelPunto, aspettaTurno,
   };
 })();

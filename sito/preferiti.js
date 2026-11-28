@@ -1,25 +1,19 @@
 // MMaps – luoghi preferiti (Casa, Ufficio, …) per partenza e arrivo.
-// Per ora si salvano in questo browser. Nella fase 4 andranno nel database.
+// Si salvano con archivio.js: nel database se hai fatto l'accesso, altrimenti in questo browser.
 //
 // Ordine di lettura sotto ogni campo:
 //   1. i preferiti (Casa, Ufficio…)
 //   2. "+ Salva questo indirizzo", solo dopo aver scelto un punto nuovo.
 
 const Preferiti = (() => {
-  const CHIAVE = "mmaps-preferiti";
   const TIPI = ["partenza", "arrivo"];
   let opzioni = null;
   const inScrittura = { partenza: false, arrivo: false };
 
-  function leggi() {
-    try {
-      return JSON.parse(localStorage.getItem(CHIAVE)) || [];
-    } catch {
-      return [];
-    }
-  }
-  function scrivi(lista) {
-    localStorage.setItem(CHIAVE, JSON.stringify(lista));
+  const leggi = () => Archivio.preferiti.righe();
+
+  function errore() {
+    if (opzioni && opzioni.avvisa) opzioni.avvisa("Non riesco a salvare il preferito. Controlla internet e riprova.", true);
   }
 
   function stessoPunto(a, b) {
@@ -48,7 +42,7 @@ const Preferiti = (() => {
     if (lista.length) {
       const riga = document.createElement("div");
       riga.className = "chips";
-      lista.forEach((p, i) => {
+      lista.forEach((p) => {
         const gruppo = document.createElement("div");
         gruppo.className = "chip";
 
@@ -58,10 +52,8 @@ const Preferiti = (() => {
         const togli = bottone("×", "chip-togli");
         togli.setAttribute("aria-label", `Togli ${p.nome}`);
         togli.title = `Togli ${p.nome}`;
-        togli.addEventListener("click", () => {
-          const nuova = leggi();
-          nuova.splice(i, 1);
-          scrivi(nuova);
+        togli.addEventListener("click", async () => {
+          try { await Archivio.preferiti.togli(p.id); } catch { errore(); }
           aggiorna();
         });
 
@@ -108,12 +100,19 @@ const Preferiti = (() => {
       inScrittura[tipo] = false;
       aggiorna();
     }
-    function conferma() {
+    async function conferma() {
       const nome = campo.value.trim();
       if (!nome) { campo.focus(); return; }
-      const lista = leggi().filter((p) => p.nome.toLowerCase() !== nome.toLowerCase());
-      lista.push({ nome, punto });
-      scrivi(lista);
+      try {
+        // Un nome già usato viene sostituito.
+        for (const p of leggi().filter((p) => p.nome.toLowerCase() === nome.toLowerCase())) {
+          await Archivio.preferiti.togli(p.id);
+        }
+        await Archivio.preferiti.aggiungi({ nome, punto });
+      } catch {
+        errore();
+        return;
+      }
       inScrittura[tipo] = false;
       opzioni.usa(tipo, punto, nome); // il campo mostra il nome, per esempio "Casa"
       aggiorna();
@@ -133,7 +132,7 @@ const Preferiti = (() => {
     return box;
   }
 
-  // opzioni: { puntoAttuale(tipo), usa(tipo, punto, nome) }
+  // opzioni: { puntoAttuale(tipo), usa(tipo, punto, nome), avvisa(testo, errore) }
   function avvia(o) {
     opzioni = o;
     aggiorna();
