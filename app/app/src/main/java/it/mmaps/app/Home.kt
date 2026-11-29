@@ -23,8 +23,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -51,6 +59,9 @@ private fun tempoScritto(secondi: Int): String {
     val min = maxOf(1, Math.round(secondi / 60.0).toInt())
     return if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
 }
+
+private fun indirizzoDi(l: LuogoTrovato) =
+    (if (l.dettaglio.isNotBlank() && l.dettaglio != "Preferito") "${l.titolo}, ${l.dettaglio}" else l.titolo).take(120)
 
 private fun kmScritti(m: Int) = Frasi.metri(m.toDouble()).replace(" metri", " m").replace(" chilometri", " km")
 
@@ -80,7 +91,7 @@ fun SchermataHome(apri: (String) -> Unit) {
 
     // --- Recenti e voce ---
     var recenti by remember { mutableStateOf<List<PercorsoBreve>?>(null) }
-    var voce by remember { mutableStateOf(Voce.scelta(ctx)) }
+    var voce by remember { mutableStateOf(Voce.voluta(ctx)) }
     var provando by remember { mutableStateOf(false) }
 
     val chiediPermessi = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { esiti ->
@@ -98,6 +109,11 @@ fun SchermataHome(apri: (String) -> Unit) {
         if (servono.isNotEmpty()) chiediPermessi.launch(servono.toTypedArray())
         else posizione = Ricerca.posizioneAttuale(ctx)
     }
+    LaunchedEffect(Unit) { runCatching { MappaMilano.preparaSeServe(ctx) } }
+    val mappaMilano by MappaMilano.avanzamento.collectAsState()
+    // Le voci piene di Serena e Ugo: una volta sola, col Wi-Fi, in sottofondo.
+    LaunchedEffect(Unit) { Aggiornamenti.ambito.launch { runCatching { ScaricaVoci.preparaSeServe(ctx) } } }
+    val voci by ScaricaVoci.stato.collectAsState()
     LaunchedEffect(Unit) { runCatching { preferiti = Database.preferiti() } }
     LaunchedEffect(Unit) { runCatching { note = Database.note().map { it.punto to it.testo } } }
     LaunchedEffect(Unit) {
@@ -166,6 +182,17 @@ fun SchermataHome(apri: (String) -> Unit) {
         if (campo == "da") Suggerimenti(suggerimenti, bordo) { l ->
             daLuogo = l; daTesto = l.nome; campo = null; suggerimenti = emptyList(); focus.clearFocus(); calcola()
         }
+        fun daPreferito(p: Preferito) = LuogoTrovato(p.punto, p.nome, p.indirizzo ?: "Preferito", p.nome)
+        ZonaPreferiti(
+            preferiti, senzaPunto = "Non trovo la tua posizione. Prima scrivi da dove parti.",
+            // Campo vuoto = la mia posizione: si può salvare anche quella (per esempio "Casa").
+            daSalvare = {
+                daLuogo?.let { it.punto to indirizzoDi(it) }
+                    ?: (posizione ?: Ricerca.posizioneAttuale(ctx))?.let { it to Ricerca.nomeDelPunto(it) }
+            },
+            usa = { p -> daLuogo = daPreferito(p); daTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
+            cambiati = { preferiti = it }, modifier = bordo,
+        )
         CampoRicerca(
             etichetta = if (aTesto.isEmpty()) "A: dove vai?" else "A", valore = aTesto, segnaposto = "Via e civico",
             cambia = { aTesto = it; aLuogo = null }, attivo = { campo = "a" }, modifier = bordo,
@@ -173,6 +200,12 @@ fun SchermataHome(apri: (String) -> Unit) {
         if (campo == "a") Suggerimenti(suggerimenti, bordo) { l ->
             aLuogo = l; aTesto = l.nome; campo = null; suggerimenti = emptyList(); focus.clearFocus(); calcola()
         }
+        ZonaPreferiti(
+            preferiti, senzaPunto = "Prima scegli dove vai: scrivi la via nel campo \"A\".",
+            daSalvare = { aLuogo?.let { it.punto to indirizzoDi(it) } },
+            usa = { p -> aLuogo = daPreferito(p); aTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
+            cambiati = { preferiti = it }, modifier = bordo,
+        )
         messaggio?.let { Text(it, bordo, style = MaterialTheme.typography.bodyLarge) }
 
         // 2. Mappa e 3 percorsi
@@ -241,9 +274,28 @@ fun SchermataHome(apri: (String) -> Unit) {
                     )
                 }
             }
+            Voce.VOCI.forEach { v ->
+                val s = voci[v.id]
+                if (s != 1f) Text(
+                    when {
+                        s != null -> "${v.nome}: la scarico, ${(s * 100).toInt()}%."
+                        v.id == "serena" -> "Serena: per ora la versione leggera. Quella piena la scarico col Wi-Fi."
+                        else -> "Ugo: lo scarico quando sei sul Wi-Fi. Fino ad allora parla Serena."
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = GrigioScuro,
+                )
+            }
             PulsanteSecondario(if (provando) "Preparo la voce…" else "Prova", Modifier.fillMaxWidth(), attivo = !provando) {
                 ambito.launch { provando = true; runCatching { Voce.prova(ctx) }; provando = false }
             }
+            Text(
+                when (val m = mappaMilano) {
+                    null -> "Mappa di Milano: la scarico quando sei sul Wi-Fi."
+                    1f -> "Mappa di Milano: sul telefono, funziona anche senza internet."
+                    else -> "Mappa di Milano: la scarico, ${(m * 100).toInt()}%."
+                },
+                style = MaterialTheme.typography.bodyMedium, color = GrigioScuro,
+            )
             PulsanteSecondario("Esci", Modifier.fillMaxWidth()) { ambito.launch { Database.esci() } }
         }
     }
@@ -257,9 +309,107 @@ private fun CampoRicerca(etichetta: String, valore: String, segnaposto: String, 
         textStyle = MaterialTheme.typography.bodyLarge,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         shape = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).onFocusChanged { if (it.isFocused) attivo() },
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).onFocusChanged { if (it.isFocused) attivo() }.mostraTastiera(),
     )
 }
+
+/**
+ * Sotto Da e sotto A, come sul sito: i tuoi preferiti (Casa, Ufficio…) e "+ Salva questo indirizzo".
+ * daSalvare() dà il punto da salvare con il suo indirizzo, oppure null se non c'è ancora.
+ */
+@Composable
+private fun ZonaPreferiti(
+    preferiti: List<Preferito>,
+    senzaPunto: String,
+    daSalvare: suspend () -> Pair<List<Double>, String?>?,
+    usa: (Preferito) -> Unit,
+    cambiati: (List<Preferito>) -> Unit,
+    modifier: Modifier,
+) {
+    val ambito = rememberCoroutineScope()
+    var scrivendo by remember { mutableStateOf<Pair<List<Double>, String?>?>(null) }
+    var nome by remember { mutableStateOf("") }
+    var aiuto by remember { mutableStateOf<String?>(null) }
+    var lavoro by remember { mutableStateOf(false) }
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (preferiti.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                preferiti.forEach { p ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(16.dp))
+                            .border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(p.nome, Modifier.heightIn(min = 48.dp).clickable { usa(p) }
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text("×", Modifier.heightIn(min = 48.dp).clickable {
+                            ambito.launch {
+                                runCatching { Database.togliPreferito(p.id) }
+                                    .onSuccess { cambiati(preferiti - p) }
+                                    .onFailure { aiuto = "Non riesco a togliere il preferito. Controlla internet." }
+                            }
+                        }.padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                            style = MaterialTheme.typography.titleMedium, color = GrigioScuro)
+                    }
+                }
+            }
+        }
+        val punto = scrivendo
+        if (punto == null) {
+            Text("+ Salva questo indirizzo",
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(enabled = !lavoro) {
+                    ambito.launch {
+                        lavoro = true
+                        val p = daSalvare()
+                        lavoro = false
+                        when {
+                            p == null -> aiuto = senzaPunto
+                            preferiti.any { stessoPunto(it.punto, p.first) } ->
+                                aiuto = "È già tra i preferiti: \"${preferiti.first { stessoPunto(it.punto, p.first) }.nome}\"."
+                            else -> { aiuto = null; nome = ""; scrivendo = p }
+                        }
+                    }
+                }.padding(vertical = 12.dp),
+                style = MaterialTheme.typography.titleMedium, color = ArancioneScuro)
+        } else {
+            // Il cursore va subito sul nome, con la tastiera aperta.
+            val fuoco = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { fuoco.requestFocus() } }
+            OutlinedTextField(
+                value = nome, onValueChange = { nome = it.take(20) }, singleLine = true,
+                label = { Text("Nome, per esempio Casa") },
+                textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).focusRequester(fuoco).mostraTastiera(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PulsanteSecondario("Salva", Modifier.weight(1f), attivo = nome.isNotBlank() && !lavoro) {
+                    ambito.launch {
+                        lavoro = true
+                        runCatching { Database.aggiungiPreferito(nome.trim(), punto.first, punto.second) }
+                            .onSuccess { nuovo ->
+                                cambiati(preferiti.filter { !it.nome.equals(nuovo.nome, true) } + nuovo)
+                                scrivendo = null
+                                usa(nuovo)
+                            }
+                            .onFailure { aiuto = "Non riesco a salvare il preferito. Controlla internet e riprova." }
+                        lavoro = false
+                    }
+                }
+                PulsanteSecondario("Annulla", Modifier.weight(1f)) { scrivendo = null }
+            }
+        }
+        aiuto?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium)
+            LaunchedEffect(it) { delay(6000); aiuto = null }
+        }
+    }
+}
+
+private fun stessoPunto(a: List<Double>, b: List<Double>) =
+    kotlin.math.abs(a[0] - b[0]) < 1e-5 && kotlin.math.abs(a[1] - b[1]) < 1e-5
 
 @Composable
 private fun Suggerimenti(lista: List<LuogoTrovato>, modifier: Modifier, scegli: (LuogoTrovato) -> Unit) {
@@ -276,4 +426,31 @@ private fun Suggerimenti(lista: List<LuogoTrovato>, modifier: Modifier, scegli: 
             }
         }
     }
+}
+
+/**
+ * Su alcuni Samsung la tastiera non si apre da sola quando tocchi un campo.
+ * Qui la apriamo noi: quando il campo prende il "fuoco" e a ogni tocco.
+ */
+fun Modifier.mostraTastiera(): Modifier = composed {
+    val tastiera = LocalSoftwareKeyboardController.current
+    val vista = LocalView.current
+    fun apri() {
+        tastiera?.show()
+        vista.post {
+            val imm = vista.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(vista, 0)
+        }
+    }
+    this
+        .onFocusChanged { if (it.isFocused) apri() }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    if (e.changes.any { !it.pressed && it.previousPressed }) apri()
+                }
+            }
+        }
 }

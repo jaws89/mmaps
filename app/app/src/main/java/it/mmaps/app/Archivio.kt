@@ -33,7 +33,7 @@ object Archivio {
             .mapNotNull { carica(ctx, it.name) }
             .sortedByDescending { it.creato }
 
-    fun audio(ctx: Context, p: Percorso, a: Annuncio, voce: String = Voce.scelta(ctx)) =
+    fun audio(ctx: Context, p: Percorso, a: Annuncio, voce: String = Voce.chiave(ctx)) =
         fileAudio(ctx, p.id, voce, a.chiave, a.testo)
 
     /** Le frasi audio di questo percorso sono tutte pronte, per la voce scelta? */

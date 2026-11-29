@@ -138,7 +138,7 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
     // Frase non preparata prima (rara): la prepariamo al volo.
     private fun diFrase(chiave: String, testo: String) {
         ambito.launch {
-            val f = java.io.File(ctx.cacheDir, "frase-$chiave-${Voce.scelta(ctx)}.pcm")
+            val f = java.io.File(ctx.cacheDir, "frase-$chiave-${Voce.chiave(ctx)}.pcm")
             runCatching { Voce.prepara(ctx, testo, f); Voce.suona(ctx, f) }
         }
     }

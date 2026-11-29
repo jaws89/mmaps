@@ -66,6 +66,21 @@ object Database {
         client.from("preferiti").select(Columns.list("id", "nome", "punto", "indirizzo")).decodeList()
 
     @Serializable
+    private data class NuovoPreferito(val nome: String, val punto: List<Double>, val indirizzo: String?)
+
+    /** Salva un preferito ("Casa"). Un nome già usato viene sostituito, come sul sito. */
+    suspend fun aggiungiPreferito(nome: String, punto: List<Double>, indirizzo: String?): Preferito {
+        client.from("preferiti").delete { filter { ilike("nome", nome) } }
+        return client.from("preferiti")
+            .insert(NuovoPreferito(nome, punto, indirizzo?.take(120))) { select(Columns.list("id", "nome", "punto", "indirizzo")) }
+            .decodeSingle()
+    }
+
+    suspend fun togliPreferito(id: String) {
+        client.from("preferiti").delete { filter { eq("id", id) } }
+    }
+
+    @Serializable
     data class Nota(val testo: String, val punto: List<Double>)
 
     /** Le tue note ("il cancello rosso"): valgono come riferimenti. */

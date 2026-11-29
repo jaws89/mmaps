@@ -29,24 +29,40 @@ import kotlin.coroutines.resume
 data class VoceInfo(val id: String, val nome: String, val descrizione: String)
 
 object Voce {
-    /** Le voci dentro l'app (cartella assets/voci). Per ora solo Serena, per tenere l'app leggera.
-     *  Paola (cartella app/voci-extra) tornerà come voce da scaricare. */
+    /**
+     * Le voci: Serena (donna) e Ugo (uomo).
+     * Dentro l'app c'è solo Serena "leggera", di riserva.
+     * Le versioni "piene" (meno robotiche) si scaricano una volta sola col Wi-Fi: vedi ScaricaVoci.
+     */
     val VOCI = listOf(
         VoceInfo("serena", "Serena", "donna"),
+        VoceInfo("ugo", "Ugo", "uomo"),
     )
     private const val PREFERENZE = "mmaps"
     private const val CHIAVE_VOCE = "voce"
 
     private var tts: OfflineTts? = null
-    private var ttsVoce: String? = null
+    private var ttsChiave: String? = null
     private val lucchetto = Mutex() // una frase alla volta: sherpa-onnx non ama due lavori insieme
     private var traccia: AudioTrack? = null
 
-    fun scelta(ctx: Context): String {
-        val salvata = ctx.getSharedPreferences(PREFERENZE, 0).getString(CHIAVE_VOCE, "serena")
-        // Una voce che non c'è più nell'app (per esempio Paola nella versione leggera): torna Serena.
-        return if (VOCI.any { it.id == salvata }) salvata!! else "serena"
-    }
+    /** La cartella della voce piena scaricata. */
+    fun cartellaPiena(ctx: Context, id: String) = File(ctx.filesDir, "voci/$id")
+    fun piena(ctx: Context, id: String) = File(cartellaPiena(ctx, id), "modello.onnx").exists()
+
+    /** Si può usare adesso? Serena sempre (c'è quella leggera), Ugo solo dopo averla scaricata. */
+    fun pronta(ctx: Context, id: String) = id == "serena" || piena(ctx, id)
+
+    fun voluta(ctx: Context): String =
+        ctx.getSharedPreferences(PREFERENZE, 0).getString(CHIAVE_VOCE, "serena")!!.let { v ->
+            if (VOCI.any { it.id == v }) v else "serena"
+        }
+
+    /** La voce che parla davvero: quella scelta, se è pronta; altrimenti Serena. */
+    fun scelta(ctx: Context): String = voluta(ctx).let { if (pronta(ctx, it)) it else "serena" }
+
+    /** Nome per i file audio: cambia quando arriva la voce piena, così le frasi si rifanno meglio. */
+    fun chiave(ctx: Context, id: String = scelta(ctx)) = if (piena(ctx, id)) "$id-piena" else id
 
     fun scegli(ctx: Context, id: String) =
         ctx.getSharedPreferences(PREFERENZE, 0).edit().putString(CHIAVE_VOCE, id).apply()
@@ -72,22 +88,26 @@ object Voce {
     }
 
     private fun motore(ctx: Context, id: String): OfflineTts {
-        if (tts != null && ttsVoce == id) return tts!!
+        val k = chiave(ctx, id)
+        if (tts != null && ttsChiave == k) return tts!!
         tts?.release()
         val regole = copiaRegole(ctx)
+        val dir = cartellaPiena(ctx, id)
+        val scaricata = piena(ctx, id)
         val config = OfflineTtsConfig(
             model = OfflineTtsModelConfig(
                 vits = OfflineTtsVitsModelConfig(
-                    model = "voci/$id/modello.onnx",
-                    tokens = "voci/$id/tokens.txt",
+                    // Voce piena: dal file scaricato. Altrimenti Serena leggera, dentro l'app.
+                    model = if (scaricata) File(dir, "modello.onnx").absolutePath else "voci/serena/modello.onnx",
+                    tokens = if (scaricata) File(dir, "tokens.txt").absolutePath else "voci/serena/tokens.txt",
                     dataDir = regole.absolutePath,
                 ),
                 numThreads = 2,
                 debug = false,
             ),
         )
-        tts = OfflineTts(assetManager = ctx.assets, config = config)
-        ttsVoce = id
+        tts = if (scaricata) OfflineTts(config = config) else OfflineTts(assetManager = ctx.assets, config = config)
+        ttsChiave = k
         return tts!!
     }
 
@@ -167,8 +187,67 @@ object Voce {
 
     /** Per il pulsante "Prova". */
     suspend fun prova(ctx: Context) {
-        val file = File(ctx.cacheDir, "prova-${scelta(ctx)}.pcm")
+        val file = File(ctx.cacheDir, "prova-${chiave(ctx)}.pcm")
         prepara(ctx, "Tra trecento metri, al semaforo, dove c'è la farmacia sulla destra, gira a destra in via della Moscova.", file)
         suona(ctx, file)
+    }
+}
+
+/**
+ * Scarica le voci piene (Serena e Ugo, circa 63 MB l'una) una volta sola, solo col Wi-Fi.
+ * Stanno nelle "release" del progetto su GitHub, come l'app.
+ */
+object ScaricaVoci {
+    private const val INDIRIZZO = "https://github.com/jaws89/mmaps/releases/download/voci-1"
+
+    /** Per ogni voce: null = da scaricare, 0..1 = a che punto, 1 = pronta. */
+    val stato = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Float?>>(emptyMap())
+    private var partito = false
+
+    private fun conWifi(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    suspend fun preparaSeServe(ctx: Context) = withContext(Dispatchers.IO) {
+        stato.value = Voce.VOCI.associate { it.id to (if (Voce.piena(ctx, it.id)) 1f else null) }
+        if (partito || !conWifi(ctx)) return@withContext
+        partito = true
+        // Prima quella che hai scelto.
+        val ordine = Voce.VOCI.map { it.id }.sortedBy { if (it == Voce.voluta(ctx)) 0 else 1 }
+        for (id in ordine) {
+            if (Voce.piena(ctx, id)) continue
+            runCatching { scarica(ctx, id) }
+                .onFailure { android.util.Log.w("MMaps", "voce $id: ${it.message}"); stato.value = stato.value + (id to null) }
+        }
+        partito = false
+    }
+
+    private fun scarica(ctx: Context, id: String) {
+        val dir = Voce.cartellaPiena(ctx, id).apply { mkdirs() }
+        File(dir, "tokens.txt").writeText(Ricerca.scarica("$INDIRIZZO/$id-tokens.txt", attesa = 30000))
+        val parziale = File(dir, "modello.onnx.parziale")
+        val c = java.net.URL("$INDIRIZZO/$id-modello.onnx").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 30000; c.readTimeout = 60000
+        val totale = c.contentLengthLong.takeIf { it > 0 } ?: 63_500_000L
+        c.inputStream.use { i ->
+            parziale.outputStream().use { o ->
+                val buf = ByteArray(64 * 1024)
+                var fatti = 0L
+                var ultimo = 0f
+                while (true) {
+                    val n = i.read(buf)
+                    if (n < 0) break
+                    o.write(buf, 0, n)
+                    fatti += n
+                    val parte = (fatti.toFloat() / totale).coerceAtMost(0.99f)
+                    if (parte - ultimo > 0.01f) { ultimo = parte; stato.value = stato.value + (id to parte) }
+                }
+            }
+        }
+        // Solo a file completo diventa la voce vera.
+        parziale.renameTo(File(dir, "modello.onnx"))
+        stato.value = stato.value + (id to 1f)
     }
 }

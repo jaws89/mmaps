@@ -178,6 +178,76 @@ object Mappa {
     }
 }
 
+/**
+ * La mappa di Milano e dintorni (Milano, Sesto, Cinisello, Monza, Rho, San Donato…)
+ * salvata sul telefono una volta sola, con il Wi-Fi. Poi funziona anche senza internet.
+ * Le mappe di OpenFreeMap arrivano fino al livello 14: oltre, il telefono le ingrandisce da solo.
+ */
+object MappaMilano {
+    private const val NOME = "milano-v1"
+    private val ZONA = LatLngBounds.Builder()
+        .include(LatLng(45.30, 8.85)).include(LatLng(45.68, 9.45)).build()
+
+    /** null = non ancora partita; 0..1 = a che punto è; 1 = pronta. */
+    val avanzamento = kotlinx.coroutines.flow.MutableStateFlow<Float?>(null)
+
+    private fun conWifi(ctx: Context): Boolean {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    private fun segui(regione: OfflineRegion) {
+        regione.setObserver(object : OfflineRegion.OfflineRegionObserver {
+            override fun onStatusChanged(status: OfflineRegionStatus) {
+                if (status.isComplete) {
+                    regione.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                    avanzamento.value = 1f
+                } else if (status.requiredResourceCount > 0) {
+                    avanzamento.value = (status.completedResourceCount.toFloat() / status.requiredResourceCount).coerceAtMost(0.99f)
+                }
+            }
+            override fun onError(error: OfflineRegionError) {
+                android.util.Log.w("MMaps", "mappa di Milano: ${error.message}")
+            }
+            override fun mapboxTileCountLimitExceeded(limit: Long) {
+                android.util.Log.w("MMaps", "mappa di Milano: troppi pezzi ($limit)")
+            }
+        })
+        regione.setDownloadState(OfflineRegion.STATE_ACTIVE)
+    }
+
+    /** All'apertura dell'app: se manca (o è a metà) e c'è il Wi-Fi, la scarica in sottofondo. */
+    fun preparaSeServe(ctx: Context) {
+        if (avanzamento.value != null) return
+        val gestore = OfflineManager.getInstance(ctx)
+        gestore.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
+            override fun onList(offlineRegions: Array<OfflineRegion>?) {
+                val esistente = offlineRegions?.firstOrNull { String(it.metadata) == NOME }
+                if (esistente != null) {
+                    esistente.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+                        override fun onStatus(status: OfflineRegionStatus?) {
+                            if (status?.isComplete == true) avanzamento.value = 1f
+                            else if (conWifi(ctx)) segui(esistente)
+                        }
+                        override fun onError(error: String?) {}
+                    })
+                    return
+                }
+                if (!conWifi(ctx)) return
+                avanzamento.value = 0f
+                val definizione = OfflineTilePyramidRegionDefinition(
+                    Mappa.STILE, ZONA, 9.0, 14.0, ctx.resources.displayMetrics.density)
+                gestore.createOfflineRegion(definizione, NOME.toByteArray(), object : OfflineManager.CreateOfflineRegionCallback {
+                    override fun onCreate(offlineRegion: OfflineRegion) = segui(offlineRegion)
+                    override fun onError(error: String) { avanzamento.value = null }
+                })
+            }
+            override fun onError(error: String) {}
+        })
+    }
+}
+
 /** La mappa dentro una schermata. pronta(map, style) quando ha caricato lo stile. */
 @Composable
 fun VistaMappa(modifier: Modifier = Modifier, pronta: (MapLibreMap, Style) -> Unit) {
