@@ -67,7 +67,11 @@ class MainActivity : ComponentActivity() {
                         val prova = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
                             intent.getBooleanExtra("prova", false)
                         if (prova && id != null) {
-                            SchermataPercorso(id!!, indietro = { finish() })
+                            SchermataPercorso(id!!, indietro = { aperto.value = null })
+                            return@Box
+                        }
+                        if (prova && intent.getBooleanExtra("home", false)) {
+                            SchermataHome(apri = { aperto.value = it })
                             return@Box
                         }
                         when (sessione) {

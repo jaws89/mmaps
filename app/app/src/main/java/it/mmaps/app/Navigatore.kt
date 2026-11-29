@@ -29,12 +29,14 @@ data class StatoNavigazione(
     val gpsTrovato: Boolean = false,
 )
 
-class Navigatore(private val ctx: Context, private val p: Percorso) {
+class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
+    private var p = percorsoIniziale
     private val coord = p.dati.coordinate
     private val progressivo = DoubleArray(coord.size).also { arr ->
         for (i in 1 until coord.size) arr[i] = arr[i - 1] + metriTra(coord[i - 1], coord[i])
     }
-    private val annunci = Frasi.annunci(p)
+    private var annunci = Frasi.annunci(p)
+    private var preparatore: Job? = null
     private val detti = mutableSetOf<String>()
     private var ultimoSegmento = 0
 
@@ -53,20 +55,51 @@ class Navigatore(private val ctx: Context, private val p: Percorso) {
     fun parti() {
         _stato.value = StatoNavigazione(attivo = true)
         // La voce legge le frasi una alla volta, in ordine.
+        // Se una frase non è ancora pronta, la prepara al momento (1-3 secondi sul Samsung A12).
         lettore = ambito.launch {
-            for (a in coda) runCatching { Voce.suona(ctx, Archivio.audio(ctx, p, a)) }
+            for (a in coda) runCatching {
+                val f = Archivio.audio(ctx, p, a)
+                if (!f.exists()) Voce.prepara(ctx, a.testo, f)
+                Voce.suona(ctx, f)
+            }
         }
+        preparaInAnticipo()
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, ascolta, Looper.getMainLooper())
+    }
+
+    /** Prepara tutte le frasi in sottofondo, in ordine di strada: quella della prossima svolta per prima. */
+    private fun preparaInAnticipo() {
+        preparatore?.cancel()
+        val lista = annunci.sortedBy { it.km }
+        preparatore = ambito.launch {
+            for (a in lista) {
+                if (a.chiave in detti) continue
+                val f = Archivio.audio(ctx, p, a)
+                if (!f.exists()) runCatching { Voce.prepara(ctx, a.testo, f) }
+            }
+        }
+    }
+
+    /** Arrivano i nomi delle vie e i riferimenti mentre stai già pedalando: aggiorna le frasi. */
+    fun aggiorna(nuovo: Percorso) {
+        p = nuovo
+        annunci = Frasi.annunci(nuovo)
+        if (_stato.value.attivo) preparaInAnticipo()
     }
 
     fun ferma() {
         lm.removeUpdates(ascolta)
+        preparatore?.cancel()
         lettore?.cancel()
         Voce.ferma()
         _stato.value = _stato.value.copy(attivo = false)
     }
 
+    /** L'ultima posizione GPS: la mappa la usa per spostare la freccia. */
+    val posizione = MutableStateFlow<Location?>(null)
+
     private fun aggiorna(pos: Location) {
+        posizione.value = pos
         if (pos.accuracy > 40) return // GPS ancora impreciso: aspettiamo
         val qui = listOf(pos.longitude, pos.latitude)
         val (fatti, distanza) = proietta(qui)

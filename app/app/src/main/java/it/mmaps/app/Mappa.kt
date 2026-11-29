@@ -94,21 +94,58 @@ object Mappa {
             textHaloWidth(3f), textOffset(arrayOf(0f, -1.2f)), textAllowOverlap(false)))
     }
 
+    /**
+     * Le 3 proposte sulla stessa mappa: quella scelta in arancione, le altre in grigio.
+     * Si può chiamare più volte (quando cambi scelta).
+     */
+    fun mostraAlternative(style: Style, lista: List<Percorso>, scelta: Int) {
+        fun linea(p: Percorso) = Feature.fromGeometry(LineString.fromLngLats(p.dati.coordinate.map { Point.fromLngLat(it[0], it[1]) }))
+        val altre = FeatureCollection.fromFeatures(lista.filterIndexed { i, _ -> i != scelta }.map { linea(it) })
+        val scelto = FeatureCollection.fromFeatures(listOfNotNull(lista.getOrNull(scelta)?.let { linea(it) }))
+        val fonteAltre = style.getSourceAs<GeoJsonSource>("alternative")
+        if (fonteAltre == null) {
+            style.addSource(GeoJsonSource("alternative", altre))
+            style.addSource(GeoJsonSource("scelto", scelto))
+            style.addLayer(LineLayer("alternative-linea", "alternative").withProperties(
+                lineColor("#8A8F96"), lineWidth(5f), lineOpacity(0.8f),
+                lineJoin(Property.LINE_JOIN_ROUND), lineCap(Property.LINE_CAP_ROUND)))
+            style.addLayer(LineLayer("scelto-bordo", "scelto").withProperties(
+                lineColor(NERO), lineWidth(10f), lineOpacity(0.6f),
+                lineJoin(Property.LINE_JOIN_ROUND), lineCap(Property.LINE_CAP_ROUND)))
+            style.addLayer(LineLayer("scelto-linea", "scelto").withProperties(
+                lineColor(ARANCIONE), lineWidth(6f),
+                lineJoin(Property.LINE_JOIN_ROUND), lineCap(Property.LINE_CAP_ROUND)))
+        } else {
+            fonteAltre.setGeoJson(altre)
+            style.getSourceAs<GeoJsonSource>("scelto")?.setGeoJson(scelto)
+        }
+    }
+
     fun inquadra(map: MapLibreMap, p: Percorso) {
         map.moveCamera(CameraUpdateFactory.newLatLngBounds(limiti(p, 0.0), 60))
     }
 
     /** La mia posizione come freccia (serve il permesso della posizione). */
     @SuppressLint("MissingPermission")
-    fun mostraPosizione(ctx: Context, map: MapLibreMap, style: Style, segui: Boolean) {
+    fun mostraPosizione(ctx: Context, map: MapLibreMap, style: Style, segui: Boolean, gpsDelNavigatore: Boolean = false) {
         val lc = map.locationComponent
         if (!lc.isLocationComponentActivated) {
-            lc.activateLocationComponent(LocationComponentActivationOptions.builder(ctx, style).build())
+            // In navigazione la posizione arriva dal GPS del navigatore (vedi posizione()):
+            // così mappa, freccia e indicazioni si muovono insieme.
+            lc.activateLocationComponent(
+                LocationComponentActivationOptions.builder(ctx, style).useDefaultLocationEngine(!gpsDelNavigatore).build())
         }
         lc.isLocationComponentEnabled = true
         lc.renderMode = RenderMode.GPS
+        // Attenzione all'ordine: uno spostamento della mappa DOPO "segui il GPS" lo spegne.
+        if (segui) map.moveCamera(CameraUpdateFactory.zoomTo(17.0))
         lc.cameraMode = if (segui) CameraMode.TRACKING_GPS else CameraMode.NONE
-        if (segui) map.animateCamera(CameraUpdateFactory.zoomTo(17.0))
+    }
+
+    /** Una nuova posizione GPS dal navigatore: la freccia e la mappa la seguono. */
+    fun posizione(map: MapLibreMap, pos: android.location.Location) {
+        runCatching { map.locationComponent.forceLocationUpdate(pos) }
+            .onFailure { android.util.Log.w("MMaps", "posizione sulla mappa: ${it.message}") }
     }
 
     /**

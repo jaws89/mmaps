@@ -98,94 +98,7 @@ private fun CampoTesto(valore: String, cambia: (String) -> Unit, etichetta: Stri
     )
 }
 
-// ---------------------------------------------------------------- Home
-
-@Composable
-fun SchermataHome(apri: (String) -> Unit) {
-    val ctx = LocalContext.current
-    val ambito = rememberCoroutineScope()
-    var recenti by remember { mutableStateOf<List<PercorsoBreve>?>(null) }
-    var errore by remember { mutableStateOf(false) }
-    var voce by remember { mutableStateOf(Voce.scelta(ctx)) }
-    var provando by remember { mutableStateOf(false) }
-    val locali = remember { Archivio.locali(ctx) }
-
-    // Permesso per le notifiche (Android 13 e più nuovi)
-    val chiediNotifiche = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            chiediNotifiche.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        Notifiche.registraTelefono()
-        runCatching { Database.percorsiRecenti() }
-            .onSuccess { recenti = it }
-            .onFailure { errore = true }
-    }
-
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("MMaps", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(horizontal = 24.dp))
-
-        // Barra "Percorsi recenti", come Google Maps
-        Text("Percorsi recenti", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
-        val elenco: List<PercorsoBreve> = recenti
-            ?: locali.map { PercorsoBreve(it.id, it.nome, it.creato, it.svolte, it.lunghezza) }
-        if (recenti == null && !errore) {
-            Text("Cerco i percorsi…", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyLarge)
-        } else if (elenco.isEmpty()) {
-            Text(if (errore) "Niente internet, e nessun percorso sul telefono." else
-                "Nessun percorso. Preparalo sul sito e tocca \"Manda al telefono\".",
-                Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyLarge)
-        } else {
-            if (errore) Text("Niente internet: ecco i percorsi già sul telefono.",
-                Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
-            LazyRow(contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(elenco, key = { it.id }) { p ->
-                    val giaQui = locali.any { it.id == p.id }
-                    Column(
-                        Modifier.width(220.dp).clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(2.dp, if (giaQui) Arancione else MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
-                            .clickable { apri(p.id) }.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(p.nome, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                        Text("${p.svolte} svolte, ${Frasi.metri(p.lunghezza.toDouble()).replace(" metri", " m").replace(" chilometri", " km")}",
-                            style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
-                        if (giaQui) Text("Sul telefono", style = MaterialTheme.typography.bodyMedium, color = ArancioneScuro)
-                    }
-                }
-            }
-        }
-
-        // Voce del navigatore
-        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Voce navigatore", style = MaterialTheme.typography.titleLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Voce.VOCI.forEach { v ->
-                    FilterChip(
-                        selected = voce == v.id,
-                        onClick = { voce = v.id; Voce.scegli(ctx, v.id) },
-                        label = { Text("${v.nome} (${v.descrizione})", style = MaterialTheme.typography.bodyLarge) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
-                }
-            }
-            PulsanteSecondario(if (provando) "Preparo la voce…" else "Prova", Modifier.fillMaxWidth(), attivo = !provando) {
-                ambito.launch { provando = true; runCatching { Voce.prova(ctx) }; provando = false }
-            }
-        }
-
-        Spacer(Modifier.weight(1f))
-        PulsanteSecondario("Esci", Modifier.padding(horizontal = 24.dp).fillMaxWidth()) {
-            ambito.launch { Database.esci() }
-        }
-    }
-}
-
+// La schermata principale (Da / A, i 3 percorsi, recenti, voce) è in Home.kt.
 
 // ---------------------------------------------------------------- Percorso e navigazione
 
@@ -217,7 +130,11 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     LaunchedEffect(mappa, percorso) {
         val (m, s) = mappa ?: return@LaunchedEffect
         val p = percorso ?: return@LaunchedEffect
-        if (s.getSource("percorso") == null) { Mappa.disegna(s, p); Mappa.inquadra(m, p) }
+        if (s.getSource("percorso") == null) {
+            Mappa.disegna(s, p)
+            // In navigazione la mappa segue il GPS: non la spostiamo a mano.
+            if (navigatore == null) Mappa.inquadra(m, p)
+        }
     }
 
     val chiediPosizione = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -230,9 +147,28 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
         onDispose { attivita?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     DisposableEffect(Unit) { onDispose { navigatore?.ferma() } }
+    // Partenza dalla schermata principale ("Parti"): la navigazione comincia subito.
+    LaunchedEffect(percorso) {
+        val p = percorso ?: return@LaunchedEffect
+        if (navigatore == null && id.startsWith("telefono-") &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            navigatore = Navigatore(ctx, p).also { it.parti() }
+        }
+    }
+    // Nomi delle vie e riferimenti arrivati mentre stai già pedalando.
+    val aggiornato by Aggiornamenti.percorso.collectAsState()
+    LaunchedEffect(aggiornato) {
+        val nuovo = aggiornato ?: return@LaunchedEffect
+        if (nuovo.id == id) { percorso = nuovo; navigatore?.aggiorna(nuovo) }
+    }
+
     LaunchedEffect(navigatore, mappa) {
         val (m, s) = mappa ?: return@LaunchedEffect
-        if (navigatore != null) Mappa.mostraPosizione(ctx, m, s, segui = true)
+        val nav = navigatore ?: return@LaunchedEffect
+        runCatching { Mappa.mostraPosizione(ctx, m, s, segui = true, gpsDelNavigatore = true) }
+            .onFailure { android.util.Log.w("MMaps", "freccia sulla mappa: ${it.message}") }
+        // Ogni nuova posizione del GPS sposta freccia e mappa.
+        nav.posizione.collect { pos -> if (pos != null) Mappa.posizione(m, pos) }
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

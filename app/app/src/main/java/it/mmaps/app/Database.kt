@@ -61,6 +61,16 @@ object Database {
             filter { eq("id", id) }
         }.decodeSingle()
 
+    /** I tuoi preferiti ("Casa"), per la ricerca nell'app. */
+    suspend fun preferiti(): List<Preferito> =
+        client.from("preferiti").select(Columns.list("id", "nome", "punto", "indirizzo")).decodeList()
+
+    @Serializable
+    data class Nota(val testo: String, val punto: List<Double>)
+
+    /** Le tue note ("il cancello rosso"): valgono come riferimenti. */
+    suspend fun note(): List<Nota> = client.from("note").select(Columns.list("testo", "punto")).decodeList()
+
     @Serializable
     private data class Dispositivo(val token: String)
 
