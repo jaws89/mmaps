@@ -53,6 +53,12 @@
         <div class="preferiti" id="preferiti-arrivo" aria-label="Preferiti"></div>
       </form>
 
+      <fieldset class="campo modo">
+        <legend>Come ti muovi</legend>
+        <label><input type="radio" name="modo" id="modo-bici" value="bici" checked><span>Bici</span></label>
+        <label><input type="radio" name="modo" id="modo-piedi" value="piedi"><span>A piedi</span></label>
+      </fieldset>
+
       <div class="campo">
         <label for="svolte">Svolte</label>
         <input id="svolte" type="range" min="0" max="100" step="1" value="35"
@@ -65,6 +71,14 @@
           <input id="parchi" type="checkbox" role="switch">
           <span class="binario" aria-hidden="true"></span>
           <span>Passa nei parchi</span>
+        </label>
+      </div>
+
+      <div class="campo" id="campo-ciclabili">
+        <label class="interruttore">
+          <input id="ciclabili" type="checkbox" role="switch">
+          <span class="binario" aria-hidden="true"></span>
+          <span>Preferisci le ciclabili</span>
         </label>
       </div>
 

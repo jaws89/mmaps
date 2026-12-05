@@ -5,6 +5,11 @@
   const campi = { partenza: $("partenza"), arrivo: $("arrivo") };
   const cursore = $("svolte");
   const parchi = $("parchi");
+  const ciclabili = $("ciclabili");
+  const modoPiedi = $("modo-piedi");
+  const modoBici = $("modo-bici");
+  // A piedi le ciclabili non contano: l'interruttore sparisce.
+  const aggiornaModo = () => { $("campo-ciclabili").hidden = modoPiedi.checked; };
   const stato = $("stato");
 
   const punti = { partenza: null, arrivo: null };
@@ -179,6 +184,8 @@
   cursore.addEventListener("input", () => cursore.setAttribute("aria-valuetext", testoCursore()));
   cursore.addEventListener("change", calcolaPresto);
   parchi.addEventListener("change", calcolaPresto);
+  ciclabili.addEventListener("change", calcolaPresto);
+  [modoBici, modoPiedi].forEach((m) => m.addEventListener("change", () => { aggiornaModo(); calcolaPresto(); }));
 
   // --- Ricomincia ---
   $("ricomincia").addEventListener("click", () => {
@@ -350,7 +357,7 @@
         nome,
         partenza: { punto: punti.partenza, nome: campi.partenza.value },
         arrivo: { punto: punti.arrivo, nome: campi.arrivo.value },
-        impostazioni: { cursore: Number(cursore.value), parchi: parchi.checked },
+        impostazioni: { cursore: Number(cursore.value), parchi: parchi.checked, ciclabili: ciclabili.checked, aPiedi: modoPiedi.checked },
         svolte: r.contate,
         lunghezza: Math.round(r.lunghezza),
         dati,
@@ -434,6 +441,9 @@
     nascondiSalva();
     cursore.value = p.impostazioni.cursore;
     parchi.checked = !!p.impostazioni.parchi;
+    ciclabili.checked = !!p.impostazioni.ciclabili;
+    (p.impostazioni.aPiedi ? modoPiedi : modoBici).checked = true;
+    aggiornaModo();
     imposta("partenza", p.partenza.punto, p.partenza.nome, false);
     imposta("arrivo", p.arrivo.punto, p.arrivo.nome, false);
     const r = p.dati;
@@ -513,6 +523,8 @@
       const percorso = await Percorso.calcola(punti.partenza, punti.arrivo, {
         cursore: Number(cursore.value),
         parchi: parchi.checked,
+        ciclabili: ciclabili.checked,
+        aPiedi: modoPiedi.checked,
       });
       if (mio !== numeroCalcolo) return; // nel frattempo è partito un calcolo più nuovo
 
