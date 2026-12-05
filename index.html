@@ -18,7 +18,7 @@
   <!-- Supabase: il database dove salviamo percorsi, preferiti e note -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 
-  <link rel="stylesheet" href="stile.css?v=20261205141004">
+  <link rel="stylesheet" href="stile.css?v=20261205102304">
 </head>
 <body>
   <header class="testata">
@@ -53,9 +53,6 @@
         <div class="preferiti" id="preferiti-arrivo" aria-label="Preferiti"></div>
       </form>
 
-      <!-- Le scelte del percorso: chiuse in una riga, si aprono con "Cambia" -->
-      <details class="scelte" id="scelte">
-        <summary><span id="scelte-riassunto">Bici, poche svolte</span><span class="cambia">Cambia</span></summary>
       <fieldset class="campo modo">
         <legend>Come ti muovi</legend>
         <label><input type="radio" name="modo" id="modo-bici" value="bici" checked><span>Bici</span></label>
@@ -84,14 +81,10 @@
           <span>Preferisci le ciclabili</span>
         </label>
       </div>
-      </details>
 
+      <button type="button" id="nuova-nota" class="pulsante secondario">Nuova nota</button>
       <button type="button" id="ricomincia" class="pulsante secondario">Ricomincia</button>
-      <button type="button" id="nuova-nota" class="link-piccolo">Nuova nota</button>
 
-      <!-- In fondo, piccole: voce e accesso -->
-      <details class="impostazioni">
-        <summary>Impostazioni</summary>
       <!-- Voce: quale voce legge il percorso -->
       <div class="campo" id="scelta-voce" hidden>
         <label for="voce">Voce navigatore</label>
@@ -113,7 +106,6 @@
           <button type="button" id="esci" class="pulsante secondario">Esci</button>
         </div>
       </div>
-      </details>
     </section>
 
     <div id="mappa" aria-label="Mappa"></div>
@@ -141,17 +133,17 @@
     </section>
   </main>
 
-  <script src="archivio.js?v=20261205141004"></script>
-  <script src="mappa.js?v=20261205141004"></script>
-  <script src="percorso.js?v=20261205141004"></script>
-  <script src="osm.js?v=20261205141004"></script>
-  <script src="nomi.js?v=20261205141004"></script>
-  <script src="riferimenti.js?v=20261205141004"></script>
-  <script src="svolte.js?v=20261205141004"></script>
-  <script src="piper.js?v=20261205141004"></script>
-  <script src="voce.js?v=20261205141004"></script>
-  <script src="preferiti.js?v=20261205141004"></script>
-  <script src="note.js?v=20261205141004"></script>
-  <script src="app.js?v=20261205141004"></script>
+  <script src="archivio.js?v=20261205102304"></script>
+  <script src="mappa.js?v=20261205102304"></script>
+  <script src="percorso.js?v=20261205102304"></script>
+  <script src="osm.js?v=20261205102304"></script>
+  <script src="nomi.js?v=20261205102304"></script>
+  <script src="riferimenti.js?v=20261205102304"></script>
+  <script src="svolte.js?v=20261205102304"></script>
+  <script src="piper.js?v=20261205102304"></script>
+  <script src="voce.js?v=20261205102304"></script>
+  <script src="preferiti.js?v=20261205102304"></script>
+  <script src="note.js?v=20261205102304"></script>
+  <script src="app.js?v=20261205102304"></script>
 </body>
 </html>

@@ -9,13 +9,7 @@
   const modoPiedi = $("modo-piedi");
   const modoBici = $("modo-bici");
   // A piedi le ciclabili non contano: l'interruttore sparisce.
-  const aggiornaModo = () => { $("campo-ciclabili").hidden = modoPiedi.checked; aggiornaScelte(); };
-  // La riga chiusa delle scelte: "Bici, poche svolte".
-  function aggiornaScelte() {
-    const v = Number($("svolte").value);
-    const svolte = v < 34 ? "poche svolte" : v < 67 ? "svolte in equilibrio" : "tante svolte";
-    $("scelte-riassunto").textContent = `${$("modo-piedi").checked ? "A piedi" : "Bici"}, ${svolte}`;
-  }
+  const aggiornaModo = () => { $("campo-ciclabili").hidden = modoPiedi.checked; };
   const stato = $("stato");
 
   const punti = { partenza: null, arrivo: null };
@@ -260,7 +254,7 @@
     if (v < 67) return "Equilibrio tra svolte e lunghezza";
     return "Tante svolte";
   }
-  cursore.addEventListener("input", () => { cursore.setAttribute("aria-valuetext", testoCursore()); aggiornaScelte(); });
+  cursore.addEventListener("input", () => cursore.setAttribute("aria-valuetext", testoCursore()));
   cursore.addEventListener("change", calcolaPresto);
   parchi.addEventListener("change", calcolaPresto);
   ciclabili.addEventListener("change", calcolaPresto);
