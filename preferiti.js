@@ -1,9 +1,8 @@
 // MMaps – luoghi preferiti (Casa, Ufficio, …) per partenza e arrivo.
 // Si salvano con archivio.js: nel database se hai fatto l'accesso, altrimenti in questo browser.
 //
-// Ordine di lettura sotto ogni campo:
-//   1. i preferiti (Casa, Ufficio…)
-//   2. "+ Salva questo indirizzo", solo dopo aver scelto un punto nuovo.
+// Sotto ogni campo c'è "+ Salva questo indirizzo".
+// I preferiti si scelgono (e si tolgono con la ×) nella tendina del campo: vedi app.js.
 
 const Preferiti = (() => {
   const TIPI = ["partenza", "arrivo"];
@@ -38,32 +37,7 @@ const Preferiti = (() => {
     zona.innerHTML = "";
     const lista = leggi();
 
-    // 1. I preferiti
-    if (lista.length) {
-      const riga = document.createElement("div");
-      riga.className = "chips";
-      lista.forEach((p) => {
-        const gruppo = document.createElement("div");
-        gruppo.className = "chip";
-
-        const usa = bottone(p.nome, "chip-nome");
-        usa.addEventListener("click", () => opzioni.usa(tipo, p.punto, p.nome));
-
-        const togli = bottone("×", "chip-togli");
-        togli.setAttribute("aria-label", `Togli ${p.nome}`);
-        togli.title = `Togli ${p.nome}`;
-        togli.addEventListener("click", async () => {
-          try { await Archivio.preferiti.togli(p.id); } catch { errore(); }
-          aggiorna();
-        });
-
-        gruppo.append(usa, togli);
-        riga.appendChild(gruppo);
-      });
-      zona.appendChild(riga);
-    }
-
-    // 2. "+ Salva questo indirizzo": sempre visibile sotto la barra di ricerca.
+    // "+ Salva questo indirizzo": sempre visibile sotto la barra di ricerca.
     const punto = opzioni.puntoAttuale(tipo);
     const gia = punto && lista.find((p) => stessoPunto(p.punto, punto));
     if (inScrittura[tipo] && punto && !gia) {

@@ -9,7 +9,13 @@
   const modoPiedi = $("modo-piedi");
   const modoBici = $("modo-bici");
   // A piedi le ciclabili non contano: l'interruttore sparisce.
-  const aggiornaModo = () => { $("campo-ciclabili").hidden = modoPiedi.checked; };
+  const aggiornaModo = () => { $("campo-ciclabili").hidden = modoPiedi.checked; aggiornaScelte(); };
+  // La riga chiusa delle scelte: "Bici, poche svolte".
+  function aggiornaScelte() {
+    const v = Number($("svolte").value);
+    const svolte = v < 34 ? "poche svolte" : v < 67 ? "svolte in equilibrio" : "tante svolte";
+    $("scelte-riassunto").textContent = `${$("modo-piedi").checked ? "A piedi" : "Bici"}, ${svolte}`;
+  }
   const stato = $("stato");
 
   const punti = { partenza: null, arrivo: null };
@@ -59,6 +65,7 @@
     const campo = campi[tipo];
     const lista = $("suggerimenti-" + tipo);
     let timer = null, controllo = null, luoghi = [], scelto = -1;
+    let viaScelta = null; // la via scelta: ora si aspetta il civico
 
     function chiudiSuggerimenti() {
       lista.hidden = true;
@@ -70,27 +77,64 @@
     }
     function mostraSuggerimenti() {
       lista.innerHTML = "";
+      if (viaScelta) {
+        const aiuto = document.createElement("li");
+        aiuto.className = "aiuto-civico";
+        aiuto.setAttribute("role", "presentation");
+        aiuto.textContent = "Ora scrivi il numero civico.";
+        lista.appendChild(aiuto);
+      }
       luoghi.forEach((l, i) => {
         const li = document.createElement("li");
         li.id = `suggerimento-${tipo}-${i}`;
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", String(i === scelto));
+        if (l.mio) li.className = "mio"; // i preferiti: sfondo grigio
         const titolo = document.createElement("span");
         titolo.className = "azione";
         titolo.textContent = l.titolo;
         const dettaglio = document.createElement("span");
         dettaglio.className = "vicino";
         dettaglio.textContent = l.dettaglio;
-        li.append(titolo, dettaglio);
+        const testi = document.createElement("span");
+        testi.className = "testi";
+        testi.append(titolo, dettaglio);
+        li.append(testi);
+        if (l.mio) {
+          // La × per togliere il preferito.
+          const togli = document.createElement("button");
+          togli.type = "button";
+          togli.className = "togli";
+          togli.textContent = "×";
+          togli.setAttribute("aria-label", `Togli ${l.titolo}`);
+          togli.addEventListener("mousedown", (e) => e.preventDefault());
+          togli.addEventListener("click", async (e) => {
+            e.stopPropagation();
+            try { await Archivio.preferiti.togli(l.id); } catch { scriviStato("Non riesco a togliere il preferito. Controlla internet.", true); }
+            luoghi = luoghi.filter((x) => x !== l);
+            mostraSuggerimenti();
+          });
+          li.append(togli);
+        }
         li.addEventListener("mousedown", (e) => e.preventDefault()); // il campo resta attivo
         li.addEventListener("click", () => scegli(l));
         lista.appendChild(li);
       });
-      lista.hidden = luoghi.length === 0;
+      lista.hidden = luoghi.length === 0 && !viaScelta;
       campo.setAttribute("aria-expanded", String(luoghi.length > 0));
       if (scelto >= 0) campo.setAttribute("aria-activedescendant", `suggerimento-${tipo}-${scelto}`);
     }
     function scegli(l) {
+      // Una via: il campo resta aperto, con il cursore in fondo, per scrivere il civico.
+      if (l.via) {
+        viaScelta = l;
+        campo.value = l.nome + " ";
+        campo.focus();
+        campo.setSelectionRange(campo.value.length, campo.value.length);
+        mostraCivici();
+        return;
+      }
+      viaScelta = null;
       chiudiSuggerimenti();
       Mappa.vaiA(l.punto);
       imposta(tipo, l.punto, l.nome);
@@ -101,14 +145,42 @@
       const t = testo.toLowerCase();
       return Archivio.preferiti.righe()
         .filter((p) => p.nome.toLowerCase().startsWith(t))
-        .map((p) => ({ punto: p.punto, titolo: p.nome, dettaglio: p.indirizzo || "Preferito", nome: p.nome }));
+        .map((p) => ({ id: p.id, punto: p.punto, titolo: p.nome, dettaglio: p.indirizzo || "Preferito", nome: p.nome, mio: true }));
+    }
+
+    // Dopo la via: i civici di quella via, più "Va bene così" (senza numero).
+    function mostraCivici() {
+      clearTimeout(timer);
+      if (controllo) controllo.abort();
+      const v = viaScelta;
+      const senzaNumero = { punto: v.punto, titolo: "Va bene così", dettaglio: `${v.nome}, senza numero`, nome: v.nome };
+      const testo = campo.value.trim();
+      luoghi = [senzaNumero];
+      scelto = -1;
+      mostraSuggerimenti();
+      if (testo.length <= v.nome.length) return;
+      timer = setTimeout(async () => {
+        controllo = new AbortController();
+        try {
+          const trovati = await Mappa.suggerisci(testo, controllo.signal);
+          const civici = trovati.filter((l) => l.ordine === 0 &&
+            l.titolo.toLowerCase().startsWith(v.nome.toLowerCase()) && (!v.comune || l.comune === v.comune));
+          // Alcune vie sulla mappa non hanno i civici: lo diciamo, e si va al centro della via.
+          luoghi = civici.length ? [...civici.slice(0, 5), senzaNumero]
+            : [{ ...senzaNumero, dettaglio: `Non trovo questo numero sulla mappa. Vado in ${v.nome}.` }];
+          mostraSuggerimenti();
+        } catch { /* resta "Va bene così" */ }
+      }, 300);
     }
 
     campo.addEventListener("input", () => {
       clearTimeout(timer);
       if (controllo) controllo.abort();
       const testo = campo.value.trim();
-      if (!testo) { chiudiSuggerimenti(); return; }
+      // Se cancelli la via scelta, si ricomincia dalla via.
+      if (viaScelta && !campo.value.startsWith(viaScelta.nome)) viaScelta = null;
+      if (viaScelta) { mostraCivici(); return; }
+      if (!testo) { mostraPreferiti(); return; }
       // Prima i preferiti: subito, anche dopo una lettera sola.
       const miei = preferitiSimili(testo);
       luoghi = miei;
@@ -128,6 +200,13 @@
         }
       }, 300);
     });
+    // Campo vuoto: la tendina mostra subito i tuoi preferiti.
+    function mostraPreferiti() {
+      luoghi = preferitiSimili("");
+      scelto = -1;
+      if (luoghi.length) mostraSuggerimenti(); else chiudiSuggerimenti();
+    }
+    campo.addEventListener("focus", () => { if (!campo.value.trim()) mostraPreferiti(); });
     campo.addEventListener("keydown", (e) => {
       if (lista.hidden) return;
       if (e.key === "ArrowDown") { e.preventDefault(); scelto = Math.min(scelto + 1, luoghi.length - 1); mostraSuggerimenti(); }
@@ -135,7 +214,7 @@
       if (e.key === "Enter" && scelto >= 0) { e.preventDefault(); scegli(luoghi[scelto]); }
       if (e.key === "Escape") { e.preventDefault(); chiudiSuggerimenti(); }
     });
-    campo.addEventListener("blur", () => setTimeout(chiudiSuggerimenti, 150));
+    campo.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== campo) chiudiSuggerimenti(); }, 150));
 
     $("form-" + tipo).addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -181,7 +260,7 @@
     if (v < 67) return "Equilibrio tra svolte e lunghezza";
     return "Tante svolte";
   }
-  cursore.addEventListener("input", () => cursore.setAttribute("aria-valuetext", testoCursore()));
+  cursore.addEventListener("input", () => { cursore.setAttribute("aria-valuetext", testoCursore()); aggiornaScelte(); });
   cursore.addEventListener("change", calcolaPresto);
   parchi.addEventListener("change", calcolaPresto);
   ciclabili.addEventListener("change", calcolaPresto);
