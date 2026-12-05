@@ -39,6 +39,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -114,6 +116,9 @@ fun SchermataHome(apri: (String) -> Unit) {
         if (servono.isNotEmpty()) chiediPermessi.launch(servono.toTypedArray())
         else posizione = Ricerca.posizioneAttuale(ctx)
     }
+    // Il nome della via dove sei, per il campo "Da" (dal GPS, in automatico).
+    var nomeGps by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(posizione) { posizione?.let { p -> Ricerca.nomeDelPunto(p)?.let { nomeGps = it } } }
     LaunchedEffect(Unit) { runCatching { MappaMilano.preparaSeServe(ctx) } }
     val mappaMilano by MappaMilano.avanzamento.collectAsState()
     // Le voci piene di Serena e Ugo: una volta sola, col Wi-Fi, in sottofondo.
@@ -228,8 +233,9 @@ fun SchermataHome(apri: (String) -> Unit) {
 
         // 1. Da e A
         CampoRicerca(
-            // Vuoto = parto da dove sono: lo scriviamo chiaro anche senza toccare il campo.
-            etichetta = if (daTesto.isEmpty()) "Da: la mia posizione" else "Da", valore = daTesto, segnaposto = "La mia posizione",
+            // Vuoto = parto da dove sono: si vede subito la via presa dal GPS.
+            titolo = "Da", valore = daTesto, segnaposto = nomeGps ?: "La mia posizione", segnapostoForte = true,
+            icona = R.drawable.gps, sotto = if (daTesto.isEmpty()) "La mia posizione, dal GPS" else null,
             cambia = { scrivi(it) }, attivo = { if (campo != "da") viaScelta = null; campo = "da" }, modifier = bordo,
         )
         if (campo == "da") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, bordo, ::scegli) { p -> togliPreferito(p) }
@@ -243,9 +249,10 @@ fun SchermataHome(apri: (String) -> Unit) {
             },
             usa = { p -> daLuogo = daPreferito(p); daTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
             cambiati = { preferiti = it }, modifier = bordo,
+            miaPosizione = { daLuogo = null; daTesto = ""; campo = null; focus.clearFocus(); calcola() },
         )
         CampoRicerca(
-            etichetta = if (aTesto.isEmpty()) "A: dove vai?" else "A", valore = aTesto, segnaposto = "Via, poi numero",
+            titolo = "A", valore = aTesto, segnaposto = "Dove vai?",
             cambia = { scrivi(it) }, attivo = { if (campo != "a") viaScelta = null; campo = "a" }, modifier = bordo,
         )
         if (campo == "a") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, bordo, ::scegli) { p -> togliPreferito(p) }
@@ -256,12 +263,12 @@ fun SchermataHome(apri: (String) -> Unit) {
             cambiati = { preferiti = it }, modifier = bordo,
         )
         // Le scelte del percorso, come sul sito. Cambiarle ricalcola i percorsi.
-        // "Vai": sempre in vista. Fa partire subito il navigatore sul percorso scelto.
-        PulsantePrincipale("Vai", bordo.fillMaxWidth().height(72.dp)) {
+        // "Parti": sempre in vista. Fa partire subito il navigatore sul percorso scelto.
+        PulsanteParti(bordo) {
             val alt = alternative.getOrNull(scelta)
             if (alt == null) {
                 messaggio = if (aLuogo == null) "Prima scegli dove vai, nel campo \"A\"." else "Aspetta: sto calcolando i percorsi."
-                return@PulsantePrincipale
+                return@PulsanteParti
             }
             // Si parte subito: se nomi e riferimenti non sono ancora arrivati, arrivano mentre pedali.
             val p = arricchiti[scelta] ?: alt.percorso
@@ -344,23 +351,46 @@ fun SchermataHome(apri: (String) -> Unit) {
     }
 }
 
+/**
+ * Un campo grande (Da o A): titolo piccolo sopra, bordo nero spesso, testo grande.
+ * segnapostoForte: il testo grigio diventa nero (per la via presa dal GPS).
+ */
 @Composable
-private fun CampoRicerca(etichetta: String, valore: String, segnaposto: String, cambia: (String) -> Unit, attivo: () -> Unit, modifier: Modifier) {
+private fun CampoRicerca(
+    titolo: String, valore: String, segnaposto: String, cambia: (String) -> Unit, attivo: () -> Unit, modifier: Modifier,
+    segnapostoForte: Boolean = false, icona: Int? = null, sotto: String? = null,
+) {
     // Quando l'app scrive nel campo (per esempio "Via Roma "), il cursore va in fondo, pronto per il civico.
     var campo by remember { mutableStateOf(TextFieldValue(valore)) }
     if (campo.text != valore) campo = TextFieldValue(valore, TextRange(valore.length))
-    OutlinedTextField(
-        value = campo, onValueChange = { campo = it; if (it.text != valore) cambia(it.text) }, singleLine = true,
-        label = { Text(etichetta) }, placeholder = { Text(segnaposto) },
-        textStyle = MaterialTheme.typography.bodyLarge,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).onFocusChanged { if (it.isFocused) attivo() }.mostraTastiera(),
-    )
+    var acceso by remember { mutableStateOf(false) } // il campo in cui stai scrivendo ha il bordo arancione
+    Column(modifier.fillMaxWidth()) {
+        Text(titolo, Modifier.padding(start = 4.dp, bottom = 2.dp), style = MaterialTheme.typography.titleMedium, color = GrigioScuro)
+        OutlinedTextField(
+            value = campo, onValueChange = { campo = it; if (it.text != valore) cambia(it.text) }, singleLine = true,
+            placeholder = {
+                Text(segnaposto, style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                    color = if (segnapostoForte) MaterialTheme.colorScheme.onBackground else GrigioScuro)
+            },
+            leadingIcon = icona?.let { { Icon(painterResource(it), contentDescription = null, tint = Arancione) } },
+            textStyle = MaterialTheme.typography.titleLarge,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedBorderColor = Color.Transparent, focusedBorderColor = Color.Transparent,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface, focusedContainerColor = MaterialTheme.colorScheme.surface,
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .border(2.dp, if (acceso) ArancioneScuro else MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
+                .onFocusChanged { acceso = it.isFocused; if (it.isFocused) attivo() }.mostraTastiera(),
+        )
+        sotto?.let { Text(it, Modifier.padding(start = 4.dp, top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = GrigioScuro) }
+    }
 }
 
 /**
- * Sotto Da e sotto A, come sul sito: i tuoi preferiti (Casa, Ufficio…) e "+ Salva questo indirizzo".
+ * Sotto Da e sotto A, in piccolo e in grigio (secondo piano):
+ * "Indirizzi salvati" apre un menu grigio chiaro con i tuoi indirizzi; "+ Salva" salva quello del campo.
  * daSalvare() dà il punto da salvare con il suo indirizzo, oppure null se non c'è ancora.
  */
 @Composable
@@ -371,42 +401,25 @@ private fun ZonaPreferiti(
     usa: (Preferito) -> Unit,
     cambiati: (List<Preferito>) -> Unit,
     modifier: Modifier,
+    miaPosizione: (() -> Unit)? = null,
 ) {
     val ambito = rememberCoroutineScope()
+    var aperto by remember { mutableStateOf(false) }
     var scrivendo by remember { mutableStateOf<Pair<List<Double>, String?>?>(null) }
     var nome by remember { mutableStateOf("") }
     var aiuto by remember { mutableStateOf<String?>(null) }
     var lavoro by remember { mutableStateOf(false) }
+    val grigioChiaro = if (androidx.compose.foundation.isSystemInDarkTheme()) Color(0xFF2A2E35) else GrigioChiaro
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (preferiti.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                preferiti.forEach { p ->
-                    Row(
-                        Modifier.clip(RoundedCornerShape(16.dp))
-                            .border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(p.nome, Modifier.heightIn(min = 48.dp).clickable { usa(p) }
-                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-                            style = MaterialTheme.typography.titleMedium)
-                        Text("×", Modifier.heightIn(min = 48.dp).clickable {
-                            ambito.launch {
-                                runCatching { Database.togliPreferito(p.id) }
-                                    .onSuccess { cambiati(preferiti - p) }
-                                    .onFailure { aiuto = "Non riesco a togliere il preferito. Controlla internet." }
-                            }
-                        }.padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                            style = MaterialTheme.typography.titleMedium, color = GrigioScuro)
-                    }
-                }
-            }
-        }
-        val punto = scrivendo
-        if (punto == null) {
-            Text("+ Salva questo indirizzo",
-                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(enabled = !lavoro) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Una riga piccola e grigia: le due azioni di secondo livello.
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (aperto) "Indirizzi salvati ▴" else "Indirizzi salvati ▾",
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable { aperto = !aperto }
+                    .padding(horizontal = 4.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyLarge, color = GrigioScuro)
+            Text("+ Salva",
+                Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = !lavoro) {
                     ambito.launch {
                         lavoro = true
                         val p = daSalvare()
@@ -414,13 +427,45 @@ private fun ZonaPreferiti(
                         when {
                             p == null -> aiuto = senzaPunto
                             preferiti.any { stessoPunto(it.punto, p.first) } ->
-                                aiuto = "È già tra i preferiti: \"${preferiti.first { stessoPunto(it.punto, p.first) }.nome}\"."
-                            else -> { aiuto = null; nome = ""; scrivendo = p }
+                                aiuto = "È già tra gli indirizzi salvati: \"${preferiti.first { stessoPunto(it.punto, p.first) }.nome}\"."
+                            else -> { aiuto = null; nome = ""; aperto = false; scrivendo = p }
                         }
                     }
-                }.padding(vertical = 12.dp),
-                style = MaterialTheme.typography.titleMedium, color = ArancioneScuro)
-        } else {
+                }.padding(horizontal = 4.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyLarge, color = GrigioScuro)
+        }
+
+        // Il menu dei salvati: grigio chiaro; oltre 10 indirizzi si scorre dentro.
+        if (aperto) Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(grigioChiaro)
+                .heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+        ) {
+            miaPosizione?.let { tocca ->
+                Text("La mia posizione", Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { aperto = false; tocca() }
+                    .padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+            if (preferiti.isEmpty()) Text("Nessun indirizzo salvato. Scegli un indirizzo e tocca \"+ Salva\".",
+                Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
+            preferiti.forEach { p ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable { aperto = false; usa(p) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(p.nome, style = MaterialTheme.typography.bodyLarge)
+                        p.indirizzo?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = GrigioScuro, maxLines = 1) }
+                    }
+                    Text("×", Modifier.heightIn(min = 48.dp).clickable {
+                        ambito.launch {
+                            runCatching { Database.togliPreferito(p.id) }
+                                .onSuccess { cambiati(preferiti - p) }
+                                .onFailure { aiuto = "Non riesco a togliere l'indirizzo. Controlla internet." }
+                        }
+                    }.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge, color = GrigioScuro)
+                }
+            }
+        }
+
+        val punto = scrivendo
+        if (punto != null) {
             // Il cursore va subito sul nome, con la tastiera aperta.
             val fuoco = remember { androidx.compose.ui.focus.FocusRequester() }
             LaunchedEffect(Unit) { runCatching { fuoco.requestFocus() } }
@@ -440,7 +485,7 @@ private fun ZonaPreferiti(
                                 scrivendo = null
                                 usa(nuovo)
                             }
-                            .onFailure { aiuto = "Non riesco a salvare il preferito. Controlla internet e riprova." }
+                            .onFailure { aiuto = "Non riesco a salvare l'indirizzo. Controlla internet e riprova." }
                         lavoro = false
                     }
                 }

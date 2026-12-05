@@ -9,6 +9,7 @@ const Preferiti = (() => {
   const TIPI = ["partenza", "arrivo"];
   let opzioni = null;
   const inScrittura = { partenza: false, arrivo: false };
+  const aperto = { partenza: false, arrivo: false }; // il menu "Indirizzi salvati" è aperto
 
   const leggi = () => Archivio.preferiti.righe();
 
@@ -38,29 +39,48 @@ const Preferiti = (() => {
     zona.innerHTML = "";
     const lista = leggi();
 
-    // 1. I preferiti
-    if (lista.length) {
-      const riga = document.createElement("div");
-      riga.className = "chips";
+    // Una riga piccola e grigia (secondo piano): "Indirizzi salvati" apre il menu, "+ Salva" salva.
+    const riga = document.createElement("div");
+    riga.className = "riga-salvati";
+    const apri = bottone(aperto[tipo] ? "Indirizzi salvati ▴" : "Indirizzi salvati ▾", "link-salvati");
+    apri.setAttribute("aria-expanded", String(aperto[tipo]));
+    apri.addEventListener("click", () => { aperto[tipo] = !aperto[tipo]; disegnaTipo(tipo); });
+    riga.appendChild(apri);
+    zona.appendChild(riga);
+
+    // Il menu dei salvati: grigio chiaro; oltre 10 indirizzi si scorre dentro.
+    if (aperto[tipo]) {
+      const menu = document.createElement("ul");
+      menu.className = "menu-salvati";
+      if (!lista.length) {
+        const vuoto = document.createElement("li");
+        vuoto.className = "vuoto";
+        vuoto.textContent = 'Nessun indirizzo salvato. Scegli un indirizzo e premi "+ Salva".';
+        menu.appendChild(vuoto);
+      }
       lista.forEach((p) => {
-        const gruppo = document.createElement("div");
-        gruppo.className = "chip";
-
-        const usa = bottone(p.nome, "chip-nome");
-        usa.addEventListener("click", () => opzioni.usa(tipo, p.punto, p.nome));
-
-        const togli = bottone("×", "chip-togli");
+        const li = document.createElement("li");
+        const usa = bottone("", "salvato-nome");
+        const nome = document.createElement("span");
+        nome.textContent = p.nome;
+        usa.appendChild(nome);
+        if (p.indirizzo) {
+          const ind = document.createElement("span");
+          ind.className = "vicino";
+          ind.textContent = p.indirizzo;
+          usa.appendChild(ind);
+        }
+        usa.addEventListener("click", () => { aperto[tipo] = false; opzioni.usa(tipo, p.punto, p.nome); });
+        const togli = bottone("×", "salvato-togli");
         togli.setAttribute("aria-label", `Togli ${p.nome}`);
-        togli.title = `Togli ${p.nome}`;
         togli.addEventListener("click", async () => {
           try { await Archivio.preferiti.togli(p.id); } catch { errore(); }
           aggiorna();
         });
-
-        gruppo.append(usa, togli);
-        riga.appendChild(gruppo);
+        li.append(usa, togli);
+        menu.appendChild(li);
       });
-      zona.appendChild(riga);
+      zona.appendChild(menu);
     }
 
     // 2. "+ Salva questo indirizzo": sempre visibile sotto la barra di ricerca.
@@ -71,7 +91,7 @@ const Preferiti = (() => {
       return;
     }
     inScrittura[tipo] = false;
-    const salva = bottone("+ Salva questo indirizzo", "salva-indirizzo");
+    const salva = bottone("+ Salva", "link-salvati");
     salva.addEventListener("click", () => {
       if (!punto) {
         // Nessun indirizzo ancora: spieghiamo cosa fare.
@@ -81,14 +101,14 @@ const Preferiti = (() => {
         return;
       }
       if (gia) {
-        mostraAiuto(zona, `È già tra i preferiti: "${gia.nome}".`);
+        mostraAiuto(zona, `È già tra gli indirizzi salvati: "${gia.nome}".`);
         return;
       }
       inScrittura[tipo] = true;
       disegnaTipo(tipo);
       zona.querySelector("input").focus();
     });
-    zona.appendChild(salva);
+    riga.appendChild(salva);
   }
 
   // Un aiuto breve, proprio sotto il pulsante, che sparisce da solo.

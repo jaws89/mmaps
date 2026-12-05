@@ -200,7 +200,7 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
             }
             if (p != null && avanzamento == null) {
                 if (navigatore == null) {
-                    PulsantePrincipale("Vai", Modifier.fillMaxWidth().height(72.dp)) {
+                    PulsanteParti {
                         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                             navigatore = Navigatore(ctx, p).also { it.parti() }
                         } else chiediPosizione.launch(Manifest.permission.ACCESS_FINE_LOCATION)

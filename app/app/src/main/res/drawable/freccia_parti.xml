@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MMaps: freccia del navigatore sul pulsante "Parti". Stessa forma della freccia della posizione. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="28dp"
+    android:viewportWidth="56" android:viewportHeight="56">
+    <path android:fillColor="#FFFFFF" android:pathData="M28,4 L49,51 L28,39 L7,51 Z"/>
+</vector>

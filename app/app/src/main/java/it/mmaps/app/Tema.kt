@@ -6,6 +6,10 @@ package it.mmaps.app
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,5 +119,21 @@ fun PulsanteSecondario(testo: String, modifier: Modifier = Modifier, attivo: Boo
     ) {
         Text(testo, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), maxLines = 1,
             modifier = Modifier.padding(horizontal = 8.dp))
+    }
+}
+
+/** Il pulsante "Parti": grande, arancione scuro, con la freccia del navigatore. Fa partire la navigazione. */
+@Composable
+fun PulsanteParti(modifier: Modifier = Modifier, azione: () -> Unit) {
+    Button(
+        onClick = azione,
+        modifier = modifier.fillMaxWidth().height(72.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = ArancioneScuro, contentColor = Color.White),
+    ) {
+        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.freccia_parti), contentDescription = null,
+            tint = Color.White, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(12.dp))
+        Text("Parti", style = MaterialTheme.typography.labelLarge.copy(fontSize = 22.sp), maxLines = 1)
     }
 }

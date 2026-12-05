@@ -551,3 +551,28 @@ select:focus { outline: none; border-color: var(--arancione); }
 .suggerimenti li .togli:hover { background: var(--sfondo); }
 .suggerimenti li.aiuto-civico { cursor: default; font-weight: 700; color: var(--arancione-scuro); min-height: 44px; }
 .suggerimenti li.aiuto-civico:hover { background: none; outline: none; }
+
+/* --- Da e A in primo piano; indirizzi salvati e "+ Salva" in secondo piano --- */
+#partenza, #arrivo { border: 3px solid var(--bordo); background: var(--carta); font-size: 20px; font-weight: 700; min-height: 60px; }
+#partenza::placeholder, #arrivo::placeholder { font-weight: 400; color: var(--testo-tenue); }
+#partenza:focus, #arrivo:focus { border-color: var(--arancione-scuro); }
+.riga-salvati { display: flex; gap: 24px; }
+.link-salvati {
+  min-height: 44px; padding: 0 4px; border: 0; background: none; cursor: pointer; border-radius: 8px;
+  font: inherit; font-size: 15px; letter-spacing: inherit; word-spacing: inherit; color: var(--testo-tenue); white-space: nowrap;
+}
+.link-salvati:hover { background: var(--grigio-chiaro); }
+.link-salvati:focus-visible { outline: 3px solid var(--arancione); }
+.menu-salvati {
+  list-style: none; margin: 0; padding: 0; width: 100%;
+  background: var(--grigio-chiaro); border-radius: 12px; max-height: 480px; overflow-y: auto;
+}
+.menu-salvati li { display: flex; align-items: center; border-top: 1px solid var(--sfondo); }
+.menu-salvati li:first-child { border-top: 0; }
+.menu-salvati li.vuoto { padding: 12px 16px; font-size: 15px; color: var(--testo-tenue); }
+.salvato-nome {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 48px; padding: 8px 16px;
+  border: 0; background: none; cursor: pointer; font: inherit; letter-spacing: inherit; word-spacing: inherit; color: var(--testo); text-align: left;
+}
+.salvato-togli { min-width: 48px; min-height: 48px; border: 0; background: none; cursor: pointer; font-size: 22px; color: var(--testo-tenue); }
+.salvato-nome:hover, .salvato-togli:hover { background: var(--sfondo); }
