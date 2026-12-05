@@ -10,6 +10,8 @@ import io.github.jan.supabase.auth.providers.builtin.OTP
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.serialization.Serializable
@@ -48,6 +50,13 @@ object Database {
 
     suspend fun esci() = client.auth.signOut()
 
+    /** Cancella l'account e tutti i dati nel database (funzione elimina_utente), poi quelli sul telefono. */
+    suspend fun eliminaUtente(ctx: android.content.Context) {
+        client.postgrest.rpc("elimina_utente")
+        java.io.File(ctx.filesDir, "percorsi").deleteRecursively()
+        runCatching { client.auth.signOut(io.github.jan.supabase.auth.SignOutScope.LOCAL) }
+    }
+
     /** Gli ultimi percorsi mandati dal sito. */
     suspend fun percorsiRecenti(): List<PercorsoBreve> =
         client.from("percorsi").select(Columns.list("id", "nome", "creato", "svolte", "lunghezza")) {
@@ -81,10 +90,20 @@ object Database {
     }
 
     @Serializable
-    data class Nota(val testo: String, val punto: List<Double>)
+    data class Nota(val testo: String, val punto: List<Double>, val id: String = "")
 
     /** Le tue note ("il cancello rosso"): valgono come riferimenti. */
-    suspend fun note(): List<Nota> = client.from("note").select(Columns.list("testo", "punto")).decodeList()
+    suspend fun note(): List<Nota> = client.from("note").select(Columns.list("id", "testo", "punto")).decodeList()
+
+    @Serializable
+    private data class NuovaNota(val testo: String, val punto: List<Double>)
+
+    suspend fun aggiungiNota(testo: String, punto: List<Double>): Nota =
+        client.from("note").insert(NuovaNota(testo.take(40), punto)) { select(Columns.list("id", "testo", "punto")) }.decodeSingle()
+
+    suspend fun togliNota(id: String) {
+        client.from("note").delete { filter { eq("id", id) } }
+    }
 
     @Serializable
     private data class Dispositivo(val token: String)

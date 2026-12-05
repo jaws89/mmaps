@@ -39,6 +39,8 @@ const Percorso = (() => {
     url.searchParams.set("profile:turncost_mmaps", String(costoSvolta(opzioni.cursore)));
     // BRouter vuole 1 e 0 (con "true" e "false" risponde con un errore).
     url.searchParams.set("profile:passa_parchi", opzioni.parchi ? "1" : "0");
+    url.searchParams.set("profile:preferisci_ciclabili", opzioni.ciclabili && !opzioni.aPiedi ? "1" : "0");
+    url.searchParams.set("profile:a_piedi", opzioni.aPiedi ? "1" : "0");
     const risposta = await fetch(url);
     const testo = await risposta.text();
     if (!risposta.ok) throw new Error(testo || "percorso");

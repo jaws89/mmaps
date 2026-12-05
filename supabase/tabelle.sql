@@ -83,3 +83,15 @@ create policy "solo le mie righe" on public.dispositivi
   using (utente = (select auth.uid())) with check (utente = (select auth.uid()));
 grant select, insert, update, delete on public.dispositivi to authenticated;
 revoke all on public.dispositivi from anon;
+
+-- "Elimina utente" dall'app: cancella il tuo account e, a cascata, tutte le tue righe.
+-- Ognuno può cancellare solo sé stesso (auth.uid()).
+create or replace function public.elimina_utente()
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'non autenticato'; end if;
+  delete from auth.users where id = auth.uid();
+end;
+$$;
+revoke all on function public.elimina_utente() from public, anon;
+grant execute on function public.elimina_utente() to authenticated;

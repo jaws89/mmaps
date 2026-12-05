@@ -35,6 +35,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Una delle 3 proposte: "Poche svolte", "Equilibrio", "Più corto". */
+/** Le scelte del percorso, come sul sito. Si ricordano sul telefono. */
+data class Scelte(val cursore: Int = 35, val parchi: Boolean = false, val ciclabili: Boolean = false, val aPiedi: Boolean = false) {
+    fun salva(ctx: Context) = ctx.getSharedPreferences("mmaps", 0).edit()
+        .putInt("cursore", cursore).putBoolean("parchi", parchi)
+        .putBoolean("ciclabili", ciclabili).putBoolean("a_piedi", aPiedi).apply()
+    companion object {
+        fun carica(ctx: Context) = ctx.getSharedPreferences("mmaps", 0).let {
+            Scelte(it.getInt("cursore", 35), it.getBoolean("parchi", false), it.getBoolean("ciclabili", false), it.getBoolean("a_piedi", false))
+        }
+    }
+}
+
 data class Alternativa(val titolo: String, val percorso: Percorso, val tempo: Int /* secondi */)
 
 object Calcolo {
@@ -54,10 +66,11 @@ object Calcolo {
 
     private class Grezzo(val coordinate: List<List<Double>>, val lunghezza: Double, val tempo: Int, val indicazioni: JsonArray)
 
-    private fun chiedi(ctx: Context, da: List<Double>, a: List<Double>, cursore: Int, parchi: Boolean): Grezzo {
+    private fun chiedi(ctx: Context, da: List<Double>, a: List<Double>, cursore: Int, sc: Scelte, via: List<Double>? = null): Grezzo {
         fun richiesta(id: String) = Ricerca.scarica(
-            "$BROUTER?lonlats=${da[0]},${da[1]}|${a[0]},${a[1]}&profile=$id&alternativeidx=0&format=geojson&timode=2" +
-                "&profile:turncost_mmaps=${costoSvolta(cursore)}&profile:passa_parchi=${if (parchi) 1 else 0}",
+            "$BROUTER?lonlats=${da[0]},${da[1]}|${via?.let { "${it[0]},${it[1]}|" } ?: ""}${a[0]},${a[1]}&profile=$id&alternativeidx=0&format=geojson&timode=2" +
+                "&profile:turncost_mmaps=${costoSvolta(cursore)}&profile:passa_parchi=${if (sc.parchi) 1 else 0}" +
+                "&profile:preferisci_ciclabili=${if (sc.ciclabili && !sc.aPiedi) 1 else 0}&profile:a_piedi=${if (sc.aPiedi) 1 else 0}",
             attesa = 20000)
         val testo = try {
             richiesta(idProfilo ?: caricaProfilo(ctx))
@@ -142,14 +155,14 @@ object Calcolo {
      * I 3 percorsi, calcolati insieme. Se due sono uguali, ne resta uno.
      * "Equilibrio" usa la tua preferenza (cursore, come sul sito).
      */
-    suspend fun alternative(ctx: Context, da: Luogo, a: Luogo, parchi: Boolean = false, cursore: Int = 35): List<Alternativa> =
+    suspend fun alternative(ctx: Context, da: Luogo, a: Luogo, sc: Scelte): List<Alternativa> =
         withContext(Dispatchers.IO) {
-            val proposte = listOf("Poche svolte" to 0, "Equilibrio" to cursore, "Più corto" to 100)
+            val proposte = listOf("Poche svolte" to 0, "Equilibrio" to sc.cursore, "Più corto" to 100)
             if (idProfilo == null) runCatching { caricaProfilo(ctx) }
             val base = System.currentTimeMillis()
             val risultati = coroutineScope {
                 proposte.mapIndexed { n, (titolo, c) ->
-                    async { runCatching { titolo to chiedi(ctx, da.punto, a.punto, c, parchi) }.getOrNull() }
+                    async { runCatching { titolo to chiedi(ctx, da.punto, a.punto, c, sc) }.getOrNull() }
                 }.map { it.await() }
             }
             val fatte = mutableListOf<Alternativa>()
@@ -158,7 +171,8 @@ object Calcolo {
                 val p = prepara(g, da, a, "telefono-$base-$n")
                 // Uguale a una già trovata (stessa lunghezza e stesse svolte)? La saltiamo.
                 if (fatte.any { kotlin.math.abs(it.percorso.lunghezza - p.lunghezza) < 30 && it.percorso.svolte == p.svolte }) continue
-                fatte += Alternativa(titolo, p, g.tempo)
+                // Tempo stimato in città: bici circa 15 km/h, a piedi circa 5 km/h.
+                fatte += Alternativa(titolo, p, (p.lunghezza / if (sc.aPiedi) 1.39 else 4.17).toInt())
             }
             if (fatte.isEmpty()) throw RuntimeException("nessun percorso")
             fatte
@@ -305,6 +319,16 @@ object Calcolo {
      * Aggiunge al percorso i nomi delle vie e i riferimenti visibili (e le tue note).
      * Se OpenStreetMap non risponde, restituisce il percorso com'era.
      */
+    /**
+     * Hai sbagliato strada: un percorso nuovo e semplice (poche svolte) dalla tua posizione.
+     * Se c'è un punto di rientro, passa da lì: così ti riporta sulla strada memorizzata, più avanti.
+     */
+    suspend fun rientra(ctx: Context, qui: List<Double>, rientro: List<Double>?, p: Percorso, sc: Scelte): Percorso =
+        withContext(Dispatchers.IO) {
+            val g = chiedi(ctx, qui, p.arrivo.punto, 0, sc, via = rientro)
+            prepara(g, Luogo(qui, "La mia posizione"), p.arrivo, "${p.id}-r${System.currentTimeMillis()}")
+        }
+
     suspend fun arricchisci(p: Percorso, note: List<Pair<List<Double>, String>> = emptyList()): Percorso = withContext(Dispatchers.Default) {
         val d = p.dati; val c = d.coordinate
         val prog = progressivo(c)

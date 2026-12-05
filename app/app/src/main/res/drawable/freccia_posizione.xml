@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MMaps: la mia posizione. Freccia arancione con bordo bianco, punta verso l'alto (la direzione di marcia). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp" android:height="56dp"
+    android:viewportWidth="56" android:viewportHeight="56">
+    <path android:fillColor="#FFFFFF" android:pathData="M28,2 L50,52 L28,40 L6,52 Z"/>
+    <path android:fillColor="#FF5A1F" android:pathData="M28,9 L44,45 L28,36 L12,45 Z"/>
+</vector>

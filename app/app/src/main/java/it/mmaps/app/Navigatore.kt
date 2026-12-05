@@ -31,10 +31,14 @@ data class StatoNavigazione(
 
 class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
     private var p = percorsoIniziale
-    private val coord = p.dati.coordinate
-    private val progressivo = DoubleArray(coord.size).also { arr ->
-        for (i in 1 until coord.size) arr[i] = arr[i - 1] + metriTra(coord[i - 1], coord[i])
-    }
+    private var coord = p.dati.coordinate
+    private var progressivo = progressivi(coord)
+    /** Il percorso che stai seguendo: cambia se sbagli strada e ne calcoliamo uno nuovo. */
+    val percorsoAttuale = MutableStateFlow(percorsoIniziale)
+    private var fuoriDiFila = 0
+    private var ultimiFatti = 0.0
+    private var ricalcolando = false
+    private var ultimoRicalcolo = 0L
     private var annunci = Frasi.annunci(p)
     private var preparatore: Job? = null
     private val detti = mutableSetOf<String>()
@@ -82,7 +86,10 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
 
     /** Arrivano i nomi delle vie e i riferimenti mentre stai già pedalando: aggiorna le frasi. */
     fun aggiorna(nuovo: Percorso) {
+        // Nomi e riferimenti di un percorso che non segui più (hai cambiato strada): li ignoriamo.
+        if (nuovo.id != p.id) return
         p = nuovo
+        percorsoAttuale.value = nuovo
         annunci = Frasi.annunci(nuovo)
         if (_stato.value.attivo) preparaInAnticipo()
     }
@@ -117,10 +124,14 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         )
 
         if (fuori) {
-            // Fuori percorso: un avviso, poi silenzio finché non rientri (fase 6: indicazioni per rientrare).
-            if (!avvisatoFuori) { avvisatoFuori = true; diFrase("fuori", "Sei fuori dal percorso. Torna sulla strada arancione.") }
+            // Fuori percorso per qualche secondo: calcoliamo una strada nuova, semplice,
+            // che va avanti e si riaggancia alla strada memorizzata più avanti.
+            fuoriDiFila++
+            if (fuoriDiFila >= 3) ricalcola(qui)
             return
         }
+        fuoriDiFila = 0
+        ultimiFatti = fatti
         avvisatoFuori = false
 
         // Le frasi da dire adesso (quelle già superate da poco, non quelle vecchie).
@@ -133,6 +144,40 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
                 detti += a.chiave // superata da tempo: non la diciamo più
             }
         }
+    }
+
+    private fun ricalcola(qui: List<Double>) {
+        if (ricalcolando || System.currentTimeMillis() - ultimoRicalcolo < 20_000) return
+        ricalcolando = true
+        ultimoRicalcolo = System.currentTimeMillis()
+        if (!avvisatoFuori) { avvisatoFuori = true; diFrase("ricalcolo", "Hai cambiato strada. Ne cerco una semplice.") }
+        ambito.launch {
+            // Punto di rientro: circa 400 metri più avanti sulla strada memorizzata (se non sei quasi arrivato).
+            val j = progressivo.indexOfFirst { it >= ultimiFatti + 400 }
+            val rientro = if (j in 1 until coord.size - 1) coord[j] else null
+            val nuovo = runCatching { Calcolo.rientra(ctx, qui, rientro, p, Scelte.carica(ctx)) }.getOrNull()
+            if (nuovo != null) {
+                cambiaPercorso(nuovo)
+                diFrase("nuova-strada", "Ecco la strada nuova. Segui la linea arancione.")
+                // Nomi delle vie e riferimenti per la strada nuova, in sottofondo.
+                runCatching { Calcolo.arricchisci(nuovo) }.getOrNull()?.let { aggiorna(it) }
+            }
+            ricalcolando = false
+        }
+    }
+
+    private fun cambiaPercorso(nuovo: Percorso) {
+        p = nuovo
+        coord = nuovo.dati.coordinate
+        progressivo = progressivi(coord)
+        ultimoSegmento = 0
+        ultimiFatti = 0.0
+        fuoriDiFila = 0
+        avvisatoFuori = false
+        detti.clear()
+        annunci = Frasi.annunci(nuovo)
+        percorsoAttuale.value = nuovo
+        preparaInAnticipo()
     }
 
     // Frase non preparata prima (rara): la prepariamo al volo.
@@ -165,6 +210,10 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
 
     companion object {
         private const val M_LAT = 111320.0
+
+        fun progressivi(c: List<List<Double>>) = DoubleArray(c.size).also { arr ->
+            for (i in 1 until c.size) arr[i] = arr[i - 1] + metriTra(c[i - 1], c[i])
+        }
 
         fun metriTra(a: List<Double>, b: List<Double>): Double {
             val mLon = M_LAT * cos(Math.toRadians(a[1]))

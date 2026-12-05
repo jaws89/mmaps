@@ -527,3 +527,16 @@ select {
   border-radius: 16px;
 }
 select:focus { outline: none; border-color: var(--arancione); }
+
+/* Bici / A piedi: due pulsanti affiancati, quello scelto pieno */
+.modo { border: 0; padding: 0; margin: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.modo legend { padding: 0; margin-bottom: 6px; font-weight: 700; }
+.modo label { flex: 1; }
+.modo input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.modo span {
+  display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 16px;
+  border: 2px solid var(--nero, #111418); border-radius: 16px; font-weight: 700; font-size: 16px;
+  white-space: nowrap; cursor: pointer;
+}
+.modo input:checked + span { background: var(--arancione-scuro); border-color: var(--arancione-scuro); color: #fff; }
+.modo input:focus-visible + span { outline: 3px solid var(--arancione); outline-offset: 2px; }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import io.github.jan.supabase.auth.auth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -88,6 +89,7 @@ fun SchermataHome(apri: (String) -> Unit) {
     var arricchiti by remember { mutableStateOf<Map<Int, Percorso>>(emptyMap()) }
     var messaggio by remember { mutableStateOf<String?>(null) }
     var mappa by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
+    var scelte by remember { mutableStateOf(Scelte.carica(ctx)) }
 
     // --- Recenti e voce ---
     var recenti by remember { mutableStateOf<List<PercorsoBreve>?>(null) }
@@ -141,7 +143,7 @@ fun SchermataHome(apri: (String) -> Unit) {
             if (da == null) { messaggio = "Non trovo la tua posizione. Scrivi da dove parti, nel campo \"Da\"."; return@launch }
             messaggio = "Calcolo i percorsi…"
             runCatching {
-                Calcolo.alternative(ctx, Luogo(da, daLuogo?.nome ?: "La mia posizione"), Luogo(a.punto, a.nome))
+                Calcolo.alternative(ctx, Luogo(da, daLuogo?.nome ?: "La mia posizione"), Luogo(a.punto, a.nome), scelte)
             }.onSuccess { alternative = it; messaggio = null }
                 .onFailure { messaggio = "Non riesco a calcolare il percorso. Controlla internet e riprova." }
         }
@@ -161,8 +163,11 @@ fun SchermataHome(apri: (String) -> Unit) {
     LaunchedEffect(mappa, alternative, scelta) {
         val (m, s) = mappa ?: return@LaunchedEffect
         if (alternative.isEmpty()) return@LaunchedEffect
-        Mappa.mostraAlternative(s, alternative.map { it.percorso }, scelta)
-        Mappa.inquadra(m, alternative[scelta].percorso)
+        // Se lo stile è vecchio (la mappa è stata rifatta), non si chiude l'app: aspetta quello nuovo.
+        runCatching {
+            Mappa.mostraAlternative(s, alternative.map { it.percorso }, scelta)
+            Mappa.inquadra(m, alternative[scelta].percorso)
+        }.onFailure { android.util.Log.w("MMaps", "mappa dei percorsi: ${it.message}") }
         if (posizione != null) runCatching { Mappa.mostraPosizione(ctx, m, s, segui = false) }
     }
 
@@ -206,11 +211,13 @@ fun SchermataHome(apri: (String) -> Unit) {
             usa = { p -> aLuogo = daPreferito(p); aTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
             cambiati = { preferiti = it }, modifier = bordo,
         )
+        // Le scelte del percorso, come sul sito. Cambiarle ricalcola i percorsi.
+        PannelloScelte(scelte, bordo) { nuove -> scelte = nuove; nuove.salva(ctx); if (aLuogo != null) calcola() }
         messaggio?.let { Text(it, bordo, style = MaterialTheme.typography.bodyLarge) }
 
         // 2. Mappa e 3 percorsi
         if (alternative.isNotEmpty()) {
-            VistaMappa(Modifier.fillMaxWidth().height(300.dp)) { m, s -> mappa = m to s }
+            VistaMappa(Modifier.fillMaxWidth().height(300.dp), persa = { mappa = null }) { m, s -> mappa = m to s }
             Column(bordo, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 alternative.forEachIndexed { i, alt ->
                     val p = alt.percorso
@@ -222,11 +229,14 @@ fun SchermataHome(apri: (String) -> Unit) {
                             .clickable { scelta = i }.padding(16.dp),
                     ) {
                         Text(alt.titolo, style = MaterialTheme.typography.titleLarge)
-                        Text("${p.svolte} svolte, ${kmScritti(p.lunghezza)}, ${tempoScritto(alt.tempo)} in bici",
+                        Text("${p.svolte} svolte, ${kmScritti(p.lunghezza)}, ${tempoScritto(alt.tempo)} ${if (scelte.aPiedi) "a piedi" else "in bici"}",
                             style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                PulsantePrincipale("Parti") {
+                if (alternative.size < 3) Text(
+                    if (alternative.size == 1) "Le altre strade erano uguali a questa." else "La terza strada era uguale a una di queste.",
+                    style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
+                PulsantePrincipale("Vai", Modifier.fillMaxWidth().height(72.dp)) {
                     val alt = alternative[scelta]
                     // Si parte subito: se nomi e riferimenti non sono ancora arrivati, arrivano mentre pedali.
                     val p = arricchiti[scelta] ?: alt.percorso
@@ -240,6 +250,16 @@ fun SchermataHome(apri: (String) -> Unit) {
         }
 
         // 3. Percorsi recenti (dal sito)
+        // Le mie note: punti miei sulla mappa ("Agenzia tal dei tali"), usati come riferimenti.
+        var mappaNote by remember { mutableStateOf(false) }
+        PulsanteSecondario("Le mie note", bordo.fillMaxWidth()) { mappaNote = true }
+        if (mappaNote) androidx.compose.ui.window.Dialog(
+            onDismissRequest = { mappaNote = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            SchermataNote(posizione) { mappaNote = false; ambito.launch { runCatching { note = Database.note().map { it.punto to it.testo } } } }
+        }
+
         Text("Percorsi recenti", bordo.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge)
         val elenco = recenti
         when {
@@ -260,43 +280,17 @@ fun SchermataHome(apri: (String) -> Unit) {
             }
         }
 
-        // 4. In fondo: la voce del navigatore
+        // 4. In fondo, piccolo: le impostazioni (voce, profilo, esci). In bici non si toccano per sbaglio.
+        var impostazioni by remember { mutableStateOf(false) }
         Spacer(Modifier.height(24.dp))
-        HorizontalDivider(bordo)
-        Column(bordo, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Voce navigatore", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Voce.VOCI.forEach { v ->
-                    FilterChip(
-                        selected = voce == v.id, onClick = { voce = v.id; Voce.scegli(ctx, v.id) },
-                        label = { Text("${v.nome} (${v.descrizione})", style = MaterialTheme.typography.bodyLarge) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
-                }
-            }
-            Voce.VOCI.forEach { v ->
-                val s = voci[v.id]
-                if (s != 1f) Text(
-                    when {
-                        s != null -> "${v.nome}: la scarico, ${(s * 100).toInt()}%."
-                        v.id == "serena" -> "Serena: per ora la versione leggera. Quella piena la scarico col Wi-Fi."
-                        else -> "Ugo: lo scarico quando sei sul Wi-Fi. Fino ad allora parla Serena."
-                    },
-                    style = MaterialTheme.typography.bodyMedium, color = GrigioScuro,
-                )
-            }
-            PulsanteSecondario(if (provando) "Preparo la voce…" else "Prova", Modifier.fillMaxWidth(), attivo = !provando) {
-                ambito.launch { provando = true; runCatching { Voce.prova(ctx) }; provando = false }
-            }
-            Text(
-                when (val m = mappaMilano) {
-                    null -> "Mappa di Milano: la scarico quando sei sul Wi-Fi."
-                    1f -> "Mappa di Milano: sul telefono, funziona anche senza internet."
-                    else -> "Mappa di Milano: la scarico, ${(m * 100).toInt()}%."
-                },
-                style = MaterialTheme.typography.bodyMedium, color = GrigioScuro,
-            )
-            PulsanteSecondario("Esci", Modifier.fillMaxWidth()) { ambito.launch { Database.esci() } }
+        Text("Impostazioni", bordo.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+            .clickable { impostazioni = true }.padding(vertical = 12.dp),
+            style = MaterialTheme.typography.bodyLarge, color = GrigioScuro)
+        if (impostazioni) androidx.compose.ui.window.Dialog(
+            onDismissRequest = { impostazioni = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            PannelloImpostazioni(voce, { voce = it }, voci, mappaMilano, provando, { provando = it }) { impostazioni = false }
         }
     }
 }
@@ -410,6 +404,129 @@ private fun ZonaPreferiti(
 
 private fun stessoPunto(a: List<Double>, b: List<Double>) =
     kotlin.math.abs(a[0] - b[0]) < 1e-5 && kotlin.math.abs(a[1] - b[1]) < 1e-5
+
+/** Bici o A piedi, cursore delle svolte, parchi, ciclabili. */
+/** Il pannello "Impostazioni": voce, mappa, profilo, esci, elimina utente. */
+@Composable
+private fun PannelloImpostazioni(
+    voce: String, cambiaVoce: (String) -> Unit, voci: Map<String, Float?>, mappaMilano: Float?,
+    provando: Boolean, cambiaProvando: (Boolean) -> Unit, chiudi: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val ambito = rememberCoroutineScope()
+    var conferma by remember { mutableStateOf(false) }
+    var errore by remember { mutableStateOf<String?>(null) }
+    Column(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Impostazioni", style = MaterialTheme.typography.headlineSmall)
+
+        Text("Voce navigatore", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Voce.VOCI.forEach { v ->
+                FilterChip(
+                    selected = voce == v.id, onClick = { cambiaVoce(v.id); Voce.scegli(ctx, v.id) },
+                    label = { Text("${v.nome} (${v.descrizione})", style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
+        Voce.VOCI.forEach { v ->
+            val s = voci[v.id]
+            if (s != 1f) Text(
+                when {
+                    s != null -> "${v.nome}: la scarico, ${(s * 100).toInt()}%."
+                    v.id == "serena" -> "Serena: per ora la versione leggera. Quella piena la scarico col Wi-Fi."
+                    else -> "Ugo: lo scarico quando sei sul Wi-Fi. Fino ad allora parla Serena."
+                },
+                style = MaterialTheme.typography.bodyMedium, color = GrigioScuro,
+            )
+        }
+        PulsanteSecondario(if (provando) "Preparo la voce…" else "Prova", Modifier.fillMaxWidth(), attivo = !provando) {
+            ambito.launch { cambiaProvando(true); runCatching { Voce.prova(ctx) }; cambiaProvando(false) }
+        }
+        Text(
+            when (mappaMilano) {
+                null -> "Mappa di Milano: la scarico quando sei sul Wi-Fi."
+                1f -> "Mappa di Milano: sul telefono, funziona anche senza internet."
+                else -> "Mappa di Milano: la scarico, ${(mappaMilano * 100).toInt()}%."
+            },
+            style = MaterialTheme.typography.bodyMedium, color = GrigioScuro,
+        )
+
+        Text("Profilo", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+        Text(Database.client.auth.currentUserOrNull()?.email ?: "", style = MaterialTheme.typography.bodyLarge)
+        PulsanteSecondario("Esci", Modifier.fillMaxWidth()) { ambito.launch { chiudi(); Database.esci() } }
+        PulsanteSecondario("Elimina utente", Modifier.fillMaxWidth()) { conferma = true }
+        errore?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+
+        PulsantePrincipale("Chiudi", Modifier.fillMaxWidth().padding(top = 16.dp)) { chiudi() }
+    }
+    if (conferma) AlertDialog(
+        onDismissRequest = { conferma = false },
+        title = { Text("Eliminare l'utente?") },
+        text = { Text("Cancello il tuo account e tutti i tuoi dati: percorsi, preferiti e note. Non si può tornare indietro.") },
+        confirmButton = {
+            TextButton({
+                conferma = false
+                ambito.launch {
+                    runCatching { Database.eliminaUtente(ctx) }
+                        .onSuccess { chiudi() }
+                        .onFailure { errore = "Non riesco a eliminare l'utente. Controlla internet e riprova." }
+                }
+            }) { Text("Elimina") }
+        },
+        dismissButton = { TextButton({ conferma = false }) { Text("Annulla") } },
+    )
+}
+
+@Composable
+private fun PannelloScelte(sc: Scelte, modifier: Modifier, cambia: (Scelte) -> Unit) {
+    var cursore by remember(sc.cursore) { mutableStateOf(sc.cursore.toFloat()) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Bici", true to "A piedi").forEach { (piedi, nome) ->
+                val scelto = sc.aPiedi == piedi
+                Box(
+                    Modifier.weight(1f).heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                        .background(if (scelto) ArancioneScuro else MaterialTheme.colorScheme.background)
+                        .border(2.dp, if (scelto) ArancioneScuro else MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
+                        .clickable { if (!scelto) cambia(sc.copy(aPiedi = piedi)) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(nome, style = MaterialTheme.typography.titleMedium,
+                        color = if (scelto) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onBackground)
+                }
+            }
+        }
+        Text("Svolte", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+        Slider(
+            value = cursore, onValueChange = { cursore = it }, valueRange = 0f..100f,
+            onValueChangeFinished = { cambia(sc.copy(cursore = cursore.toInt())) },
+            colors = SliderDefaults.colors(thumbColor = ArancioneScuro, activeTrackColor = Arancione),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Poche", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
+            Text("Tante", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
+        }
+        Interruttore("Passa nei parchi", sc.parchi) { cambia(sc.copy(parchi = it)) }
+        if (!sc.aPiedi) Interruttore("Preferisci le ciclabili", sc.ciclabili) { cambia(sc.copy(ciclabili = it)) }
+    }
+}
+
+@Composable
+private fun Interruttore(testo: String, acceso: Boolean, cambia: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { cambia(!acceso) },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(testo, style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = acceso, onCheckedChange = cambia,
+            colors = SwitchDefaults.colors(checkedTrackColor = ArancioneScuro))
+    }
+}
 
 @Composable
 private fun Suggerimenti(lista: List<LuogoTrovato>, modifier: Modifier, scegli: (LuogoTrovato) -> Unit) {

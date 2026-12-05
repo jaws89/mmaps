@@ -53,6 +53,13 @@ object Mappa {
             .build()
     }
 
+    /** Ridisegna da capo (percorso nuovo, oppure arrivati nomi e riferimenti). */
+    fun ridisegna(style: Style, p: Percorso) {
+        listOf("riferimenti-nome", "svolte-numero", "svolte-cerchio", "percorso-linea", "percorso-bordo").forEach { style.removeLayer(it) }
+        listOf("riferimenti", "svolte", "percorso").forEach { style.removeSource(it) }
+        disegna(style, p)
+    }
+
     /** Disegna percorso, svolte numerate e riferimenti. */
     fun disegna(style: Style, p: Percorso) {
         val linea = LineString.fromLngLats(p.dati.coordinate.map { Point.fromLngLat(it[0], it[1]) })
@@ -132,8 +139,19 @@ object Mappa {
         if (!lc.isLocationComponentActivated) {
             // In navigazione la posizione arriva dal GPS del navigatore (vedi posizione()):
             // così mappa, freccia e indicazioni si muovono insieme.
+            // La mia posizione: una freccia arancione grande che punta dove vado, con l'alone.
+            val aspetto = org.maplibre.android.location.LocationComponentOptions.builder(ctx)
+                .gpsDrawable(R.drawable.freccia_posizione)
+                .foregroundDrawable(R.drawable.freccia_posizione)
+                .bearingDrawable(R.drawable.freccia_posizione)
+                .accuracyColor(Color.parseColor(ARANCIONE)).accuracyAlpha(0.15f)
+                .pulseEnabled(true).pulseColor(Color.parseColor(ARANCIONE))
+                .elevation(0f)
+                .build()
             lc.activateLocationComponent(
-                LocationComponentActivationOptions.builder(ctx, style).useDefaultLocationEngine(!gpsDelNavigatore).build())
+                LocationComponentActivationOptions.builder(ctx, style)
+                    .locationComponentOptions(aspetto)
+                    .useDefaultLocationEngine(!gpsDelNavigatore).build())
         }
         lc.isLocationComponentEnabled = true
         lc.renderMode = RenderMode.GPS
@@ -250,7 +268,7 @@ object MappaMilano {
 
 /** La mappa dentro una schermata. pronta(map, style) quando ha caricato lo stile. */
 @Composable
-fun VistaMappa(modifier: Modifier = Modifier, pronta: (MapLibreMap, Style) -> Unit) {
+fun VistaMappa(modifier: Modifier = Modifier, persa: () -> Unit = {}, pronta: (MapLibreMap, Style) -> Unit) {
     val ctx = LocalContext.current
     val ciclo = LocalLifecycleOwner.current.lifecycle
     val vista = remember {
@@ -276,6 +294,7 @@ fun VistaMappa(modifier: Modifier = Modifier, pronta: (MapLibreMap, Style) -> Un
         ciclo.addObserver(osservatore)
         onDispose {
             ciclo.removeObserver(osservatore)
+            persa() // la mappa sparisce: chi la usa deve dimenticare il vecchio stile
             vista.onDestroy()
         }
     }

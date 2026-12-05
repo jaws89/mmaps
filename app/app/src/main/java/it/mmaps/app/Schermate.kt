@@ -130,11 +130,10 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     LaunchedEffect(mappa, percorso) {
         val (m, s) = mappa ?: return@LaunchedEffect
         val p = percorso ?: return@LaunchedEffect
-        if (s.getSource("percorso") == null) {
-            Mappa.disegna(s, p)
-            // In navigazione la mappa segue il GPS: non la spostiamo a mano.
-            if (navigatore == null) Mappa.inquadra(m, p)
-        }
+        val prima = runCatching { s.getSource("percorso") == null }.getOrDefault(false)
+        runCatching { Mappa.ridisegna(s, p) }.onFailure { android.util.Log.w("MMaps", "disegno: ${it.message}"); return@LaunchedEffect }
+        // In navigazione la mappa segue il GPS: non la spostiamo a mano.
+        if (prima && navigatore == null) Mappa.inquadra(m, p)
     }
 
     val chiediPosizione = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -147,13 +146,17 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
         onDispose { attivita?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     DisposableEffect(Unit) { onDispose { navigatore?.ferma() } }
-    // Partenza dalla schermata principale ("Parti"): la navigazione comincia subito.
+    // Hai toccato "Vai" nella schermata principale: la navigazione comincia subito.
     LaunchedEffect(percorso) {
         val p = percorso ?: return@LaunchedEffect
         if (navigatore == null && id.startsWith("telefono-") &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             navigatore = Navigatore(ctx, p).also { it.parti() }
         }
+    }
+    // Strada sbagliata: il navigatore ha trovato un percorso nuovo. La mappa lo disegna.
+    LaunchedEffect(navigatore) {
+        navigatore?.percorsoAttuale?.collect { nuovo -> if (nuovo.id != percorso?.id) percorso = nuovo }
     }
     // Nomi delle vie e riferimenti arrivati mentre stai già pedalando.
     val aggiornato by Aggiornamenti.percorso.collectAsState()
@@ -172,7 +175,7 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        VistaMappa(Modifier.fillMaxWidth().weight(1f)) { m, s -> mappa = m to s }
+        VistaMappa(Modifier.fillMaxWidth().weight(1f), persa = { mappa = null }) { m, s -> mappa = m to s }
 
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val p = percorso
@@ -197,7 +200,7 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
             }
             if (p != null && avanzamento == null) {
                 if (navigatore == null) {
-                    PulsantePrincipale("Parti") {
+                    PulsantePrincipale("Vai", Modifier.fillMaxWidth().height(72.dp)) {
                         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
                             navigatore = Navigatore(ctx, p).also { it.parti() }
                         } else chiediPosizione.launch(Manifest.permission.ACCESS_FINE_LOCATION)
