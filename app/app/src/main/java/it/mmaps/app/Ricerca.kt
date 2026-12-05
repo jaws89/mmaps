@@ -37,7 +37,8 @@ data class LuogoTrovato(
     val dettaglio: String,
     val nome: String = titolo, // cosa scrivere nel campo dopo la scelta
     val comune: String = "",
-    val ordine: Int = 1,
+    val ordine: Int = 1,       // -1 preferito, 0 indirizzo con civico, 1 via, 2 negozio o luogo
+    val via: Boolean = false,  // una via senza civico: dopo la scelta si scrive il numero
 )
 
 @Serializable
@@ -71,16 +72,42 @@ object Ricerca {
 
     fun codifica(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    /** Fino a 6 luoghi per il testo scritto, con i preferiti in cima. */
-    suspend fun suggerisci(testo: String, preferiti: List<Preferito>): List<LuogoTrovato> = withContext(Dispatchers.IO) {
+    /**
+     * I suggerimenti mentre scrivi, al massimo 6:
+     *   - campo vuoto: i tuoi preferiti;
+     *   - senza numeri: prima le vie, poi negozi e luoghi;
+     *   - dopo aver scelto una via ("Via Roma 1"): i civici di quella via, più "Va bene così".
+     */
+    suspend fun suggerisci(testo: String, preferiti: List<Preferito>, viaScelta: LuogoTrovato? = null): List<LuogoTrovato> = withContext(Dispatchers.IO) {
         val t = testo.trim()
         val miei = preferiti.filter { it.nome.lowercase().startsWith(t.lowercase()) }
             .map { LuogoTrovato(it.punto, it.nome, it.indirizzo ?: "Preferito", it.nome, ordine = -1) }
+        if (viaScelta != null) {
+            val senzaNumero = LuogoTrovato(viaScelta.punto, "Va bene così", "${viaScelta.nome}, senza numero", viaScelta.nome, viaScelta.comune, 1)
+            if (t.length <= viaScelta.nome.length) return@withContext listOf(senzaNumero)
+            val civici = cerca(t).filter { it.ordine == 0 && it.titolo.startsWith(viaScelta.nome, ignoreCase = true) &&
+                (viaScelta.comune.isEmpty() || it.comune == viaScelta.comune) }
+            // Alcune vie sulla mappa non hanno i civici: lo diciamo, e si va al centro della via.
+            if (civici.isEmpty()) return@withContext listOf(senzaNumero.copy(dettaglio = "Non trovo questo numero sulla mappa. Vado in ${viaScelta.nome}."))
+            return@withContext (civici.take(5) + senzaNumero)
+        }
+        if (t.isEmpty()) return@withContext miei
         if (t.length < 3) return@withContext miei
+        val conNumero = t.any { it.isDigit() }
+        // Senza numeri: prima le vie. Con un numero: prima gli indirizzi con il civico.
+        fun posto(l: LuogoTrovato) = when (l.ordine) { 1 -> if (conNumero) 1 else 0; 0 -> if (conNumero) 0 else 1; else -> 2 }
+        val luoghi = cerca(t)
+        val milano = luoghi.filter { it.comune == "Milano" }.sortedBy { posto(it) }
+        val altri = luoghi.filter { it.comune != "Milano" }
+            .sortedWith(compareBy({ posto(it) }, { distanzaDaMilano(it.punto) }))
+        (miei + milano + altri).take(6)
+    }
 
+    /** Chiede a Photon i luoghi per il testo. */
+    private fun cerca(t: String): List<LuogoTrovato> {
         val url = "https://photon.komoot.io/api/?q=${codifica(t)}&lat=${MILANO[1]}&lon=${MILANO[0]}&bbox=$ZONA_MILANO&limit=12"
         val dati = runCatching { json.parseToJsonElement(scarica(url, attesa = 8000)).jsonObject }.getOrNull()
-            ?: return@withContext miei
+            ?: return emptyList()
         val visti = mutableSetOf<String>()
         val luoghi = mutableListOf<LuogoTrovato>()
         for (f in dati["features"]?.jsonArray ?: emptyList()) {
@@ -95,24 +122,22 @@ object Ricerca {
             when {
                 tipo == "house" && nome == null && indirizzo != null ->
                     candidati += LuogoTrovato(coord, indirizzo, comune, indirizzo, comune, 0)
+                tipo == "street" && nome != null ->
+                    candidati += LuogoTrovato(coord, nome, comune, nome, comune, 1, via = true)
                 nome != null -> {
-                    val ordine = if (tipo == "street") 1 else 2
                     val dettaglio = if (indirizzo != null && tipo == "house") "$indirizzo, $comune" else comune
                     // Un negozio con il civico: offriamo anche l'indirizzo da solo.
-                    if (ordine == 2 && strada != null && civico != null) {
+                    if (strada != null && civico != null) {
                         candidati += LuogoTrovato(coord, "$strada $civico", comune, "$strada $civico", comune, 0)
                     }
-                    candidati += LuogoTrovato(coord, nome, dettaglio, nome, comune, ordine)
+                    candidati += LuogoTrovato(coord, nome, dettaglio, nome, comune, 2)
                 }
             }
             for (c in candidati) {
                 if (visti.add((c.titolo + "|" + c.dettaglio).lowercase())) luoghi += c
             }
         }
-        val milano = luoghi.filter { it.comune == "Milano" }.sortedBy { it.ordine }
-        val altri = luoghi.filter { it.comune != "Milano" }
-            .sortedWith(compareBy({ it.ordine }, { distanzaDaMilano(it.punto) }))
-        (miei + milano + altri).take(6)
+        return luoghi
     }
 
     /** Dove sono adesso (GPS). null se non si trova in pochi secondi. */

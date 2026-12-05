@@ -540,3 +540,33 @@ select:focus { outline: none; border-color: var(--arancione); }
 }
 .modo input:checked + span { background: var(--arancione-scuro); border-color: var(--arancione-scuro); color: #fff; }
 .modo input:focus-visible + span { outline: 3px solid var(--arancione); outline-offset: 2px; }
+
+/* --- Tendina: preferiti in grigio, aiuto per il civico --- */
+.suggerimenti li.mio { flex-direction: row; align-items: center; background: var(--grigio-chiaro); }
+.suggerimenti li .testi { display: flex; flex-direction: column; flex: 1; }
+.suggerimenti li .togli {
+  min-width: 48px; min-height: 48px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: 24px; color: var(--testo-tenue); border-radius: 12px;
+}
+.suggerimenti li .togli:hover { background: var(--sfondo); }
+.suggerimenti li.aiuto-civico { cursor: default; font-weight: 700; color: var(--arancione-scuro, #D4430C); min-height: 44px; }
+.suggerimenti li.aiuto-civico:hover { background: none; outline: none; }
+
+/* --- Le scelte del percorso: una riga chiusa --- */
+.scelte > summary, .impostazioni > summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  min-height: 56px; padding: 0 16px; cursor: pointer; list-style: none;
+}
+.scelte > summary::-webkit-details-marker, .impostazioni > summary::-webkit-details-marker { display: none; }
+.scelte > summary { border: 1px solid var(--grigio-scuro); border-radius: 16px; }
+.scelte > summary .cambia { font-weight: 700; color: var(--arancione-scuro, #D4430C); white-space: nowrap; }
+.scelte[open] > summary .cambia { font-size: 0; }
+.scelte[open] > summary .cambia::after { content: "Chiudi"; font-size: 18px; }
+.scelte[open] { display: flex; flex-direction: column; gap: 16px; }
+
+/* --- In fondo, piccoli: Nuova nota e Impostazioni --- */
+.link-piccolo, .impostazioni > summary {
+  min-height: 48px; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: var(--testo-tenue); text-align: left;
+}
+.impostazioni[open] { display: flex; flex-direction: column; gap: 16px; }

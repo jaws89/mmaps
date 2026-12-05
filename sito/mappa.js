@@ -183,6 +183,7 @@ const Mappa = (() => {
       comune,
       ordine,
       nome: titolo,
+      via: ordine === 1, // una via senza civico: dopo la scelta si scrive il numero
     };
   }
 
@@ -210,7 +211,7 @@ const Mappa = (() => {
       const p = f.properties;
       if (l.ordine === 2 && p.street && p.housenumber) {
         candidati.unshift({ ...l, titolo: `${p.street} ${p.housenumber}`, dettaglio: l.comune,
-          nome: `${p.street} ${p.housenumber}`, ordine: 0 });
+          nome: `${p.street} ${p.housenumber}`, ordine: 0, via: false });
       }
       for (const c of candidati) {
         const chiave = (c.titolo + "|" + c.dettaglio).toLowerCase(); // la stessa via in più pezzi
@@ -220,12 +221,14 @@ const Mappa = (() => {
       }
     }
     // Prima Milano, poi gli altri comuni dal più vicino.
-    // Dentro ogni gruppo: indirizzi con civico, poi vie, poi negozi e luoghi.
+    // Senza numeri: prima le vie. Con un numero: prima gli indirizzi con il civico. Poi negozi e luoghi.
+    const conNumero = /\d/.test(testo);
+    const posto = (l) => l.ordine === 1 ? (conNumero ? 1 : 0) : l.ordine === 0 ? (conNumero ? 0 : 1) : 2;
     const milano = luoghi.filter((l) => l.comune === "Milano")
-      .sort((a, b) => a.ordine - b.ordine);
+      .sort((a, b) => posto(a) - posto(b));
     const altri = luoghi.filter((l) => l.comune !== "Milano")
-      .sort((a, b) => a.ordine - b.ordine || distanzaDaMilano(a.punto) - distanzaDaMilano(b.punto));
-    return [...milano, ...altri].slice(0, 5);
+      .sort((a, b) => posto(a) - posto(b) || distanzaDaMilano(a.punto) - distanzaDaMilano(b.punto));
+    return [...milano, ...altri].slice(0, 6);
   }
 
   // "Cerca" senza scegliere un suggerimento: prende il primo.

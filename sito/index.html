@@ -34,7 +34,7 @@
       <form class="campo" id="form-partenza">
         <label for="partenza">Partenza</label>
         <div class="riga">
-          <input id="partenza" type="text" autocomplete="off" placeholder="Via e civico, oppure clic sulla mappa"
+          <input id="partenza" type="text" autocomplete="off" placeholder="Via, poi numero"
                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggerimenti-partenza">
           <button type="submit" class="pulsante secondario">Cerca</button>
         </div>
@@ -45,7 +45,7 @@
       <form class="campo" id="form-arrivo">
         <label for="arrivo">Arrivo</label>
         <div class="riga">
-          <input id="arrivo" type="text" autocomplete="off" placeholder="Via e civico, oppure clic sulla mappa"
+          <input id="arrivo" type="text" autocomplete="off" placeholder="Via, poi numero"
                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggerimenti-arrivo">
           <button type="submit" class="pulsante secondario">Cerca</button>
         </div>
@@ -53,6 +53,9 @@
         <div class="preferiti" id="preferiti-arrivo" aria-label="Preferiti"></div>
       </form>
 
+      <!-- Le scelte del percorso: chiuse in una riga, si aprono con "Cambia" -->
+      <details class="scelte" id="scelte">
+        <summary><span id="scelte-riassunto">Bici, poche svolte</span><span class="cambia">Cambia</span></summary>
       <fieldset class="campo modo">
         <legend>Come ti muovi</legend>
         <label><input type="radio" name="modo" id="modo-bici" value="bici" checked><span>Bici</span></label>
@@ -81,10 +84,14 @@
           <span>Preferisci le ciclabili</span>
         </label>
       </div>
+      </details>
 
-      <button type="button" id="nuova-nota" class="pulsante secondario">Nuova nota</button>
       <button type="button" id="ricomincia" class="pulsante secondario">Ricomincia</button>
+      <button type="button" id="nuova-nota" class="link-piccolo">Nuova nota</button>
 
+      <!-- In fondo, piccole: voce e accesso -->
+      <details class="impostazioni">
+        <summary>Impostazioni</summary>
       <!-- Voce: quale voce legge il percorso -->
       <div class="campo" id="scelta-voce" hidden>
         <label for="voce">Voce navigatore</label>
@@ -106,6 +113,7 @@
           <button type="button" id="esci" class="pulsante secondario">Esci</button>
         </div>
       </div>
+      </details>
     </section>
 
     <div id="mappa" aria-label="Mappa"></div>

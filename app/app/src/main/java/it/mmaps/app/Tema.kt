@@ -35,6 +35,7 @@ val ArancioneScuro = Color(0xFFD4430C)   // pulsanti pieni, sempre con testo bia
 val Nero = Color(0xFF111418)
 val Sfondo = Color(0xFFF5F5F1)
 val GrigioScuro = Color(0xFF4A4F57)
+val GrigioChiaro = Color(0xFFE6E6E1)   // sfondo dei preferiti nella tendina
 
 val Atkinson = FontFamily(
     Font(R.font.atkinson, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
