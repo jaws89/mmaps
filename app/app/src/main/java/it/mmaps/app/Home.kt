@@ -119,7 +119,13 @@ fun SchermataHome(apri: (String) -> Unit) {
     // Le voci piene di Serena e Ugo: una volta sola, col Wi-Fi, in sottofondo.
     LaunchedEffect(Unit) { Aggiornamenti.ambito.launch { runCatching { ScaricaVoci.preparaSeServe(ctx) } } }
     val voci by ScaricaVoci.stato.collectAsState()
-    LaunchedEffect(Unit) { runCatching { preferiti = Database.preferiti() } }
+    // Gli indirizzi salvati: si rileggono ogni volta che tocchi Da o A.
+    var preferitiErrore by remember { mutableStateOf(false) }
+    LaunchedEffect(campo) {
+        runCatching { Database.preferiti() }
+            .onSuccess { preferiti = it; preferitiErrore = false }
+            .onFailure { android.util.Log.w("MMaps", "preferiti: ${it.message}"); preferitiErrore = true }
+    }
     LaunchedEffect(Unit) { runCatching { note = Database.note().map { it.punto to it.testo } } }
     LaunchedEffect(Unit) {
         Notifiche.registraTelefono()
@@ -131,11 +137,14 @@ fun SchermataHome(apri: (String) -> Unit) {
 
     // Suggerimenti mentre scrivi (con una piccola pausa, per non chiedere a ogni lettera).
     val testoAttivo = if (campo == "da") daTesto else if (campo == "a") aTesto else ""
-    LaunchedEffect(campo, testoAttivo) {
+    LaunchedEffect(campo, testoAttivo, preferiti) {
         if (campo == null) { suggerimenti = emptyList(); return@LaunchedEffect }
         // Campo vuoto: subito i preferiti, senza aspettare.
         if (testoAttivo.isNotBlank()) delay(300)
-        suggerimenti = Ricerca.suggerisci(testoAttivo, preferiti, viaScelta)
+        val trovati = Ricerca.suggerisci(testoAttivo, preferiti, viaScelta)
+        // In "Da", a campo vuoto, la prima riga è "La mia posizione".
+        suggerimenti = if (campo == "da" && testoAttivo.isBlank() && daLuogo != null)
+            listOf(LuogoTrovato(emptyList(), "La mia posizione", "Parto da dove sono", "", ordine = -2)) + trovati else trovati
     }
 
     // Calcola i 3 percorsi quando c'è l'arrivo.
@@ -171,7 +180,8 @@ fun SchermataHome(apri: (String) -> Unit) {
             return
         }
         viaScelta = null
-        if (daCampo) { daLuogo = l; daTesto = l.nome } else { aLuogo = l; aTesto = l.nome }
+        if (l.ordine == -2) { daLuogo = null; daTesto = "" }
+        else if (daCampo) { daLuogo = l; daTesto = l.nome } else { aLuogo = l; aTesto = l.nome }
         campo = null; suggerimenti = emptyList(); focus.clearFocus(); calcola()
     }
     /** Scrivi nel campo: se cancelli la via scelta, si ricomincia dalla via. */
@@ -222,7 +232,7 @@ fun SchermataHome(apri: (String) -> Unit) {
             etichetta = if (daTesto.isEmpty()) "Da: la mia posizione" else "Da", valore = daTesto, segnaposto = "La mia posizione",
             cambia = { scrivi(it) }, attivo = { if (campo != "da") viaScelta = null; campo = "da" }, modifier = bordo,
         )
-        if (campo == "da") Tendina(suggerimenti, viaScelta != null, bordo, ::scegli) { p -> togliPreferito(p) }
+        if (campo == "da") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, bordo, ::scegli) { p -> togliPreferito(p) }
         fun daPreferito(p: Preferito) = LuogoTrovato(p.punto, p.nome, p.indirizzo ?: "Preferito", p.nome)
         ZonaPreferiti(
             preferiti, senzaPunto = "Non trovo la tua posizione. Prima scrivi da dove parti.",
@@ -238,7 +248,7 @@ fun SchermataHome(apri: (String) -> Unit) {
             etichetta = if (aTesto.isEmpty()) "A: dove vai?" else "A", valore = aTesto, segnaposto = "Via, poi numero",
             cambia = { scrivi(it) }, attivo = { if (campo != "a") viaScelta = null; campo = "a" }, modifier = bordo,
         )
-        if (campo == "a") Tendina(suggerimenti, viaScelta != null, bordo, ::scegli) { p -> togliPreferito(p) }
+        if (campo == "a") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, bordo, ::scegli) { p -> togliPreferito(p) }
         ZonaPreferiti(
             preferiti, senzaPunto = "Prima scegli dove vai: scrivi la via nel campo \"A\".",
             daSalvare = { aLuogo?.let { it.punto to indirizzoDi(it) } },
@@ -246,8 +256,20 @@ fun SchermataHome(apri: (String) -> Unit) {
             cambiati = { preferiti = it }, modifier = bordo,
         )
         // Le scelte del percorso, come sul sito. Cambiarle ricalcola i percorsi.
-        PannelloScelte(scelte, bordo) { nuove -> scelte = nuove; nuove.salva(ctx); if (aLuogo != null) calcola() }
+        // "Vai": sempre in vista. Fa partire subito il navigatore sul percorso scelto.
+        PulsantePrincipale("Vai", bordo.fillMaxWidth().height(72.dp)) {
+            val alt = alternative.getOrNull(scelta)
+            if (alt == null) {
+                messaggio = if (aLuogo == null) "Prima scegli dove vai, nel campo \"A\"." else "Aspetta: sto calcolando i percorsi."
+                return@PulsantePrincipale
+            }
+            // Si parte subito: se nomi e riferimenti non sono ancora arrivati, arrivano mentre pedali.
+            val p = arricchiti[scelta] ?: alt.percorso
+            Archivio.salva(ctx, p)
+            apri(p.id)
+        }
         messaggio?.let { Text(it, bordo, style = MaterialTheme.typography.bodyLarge) }
+        PannelloScelte(scelte, bordo) { nuove -> scelte = nuove; nuove.salva(ctx); if (aLuogo != null) calcola() }
 
         // 2. Mappa e 3 percorsi
         if (alternative.isNotEmpty()) {
@@ -270,13 +292,6 @@ fun SchermataHome(apri: (String) -> Unit) {
                 if (alternative.size < 3) Text(
                     if (alternative.size == 1) "Le altre strade erano uguali a questa." else "La terza strada era uguale a una di queste.",
                     style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
-                PulsantePrincipale("Vai", Modifier.fillMaxWidth().height(72.dp)) {
-                    val alt = alternative[scelta]
-                    // Si parte subito: se nomi e riferimenti non sono ancora arrivati, arrivano mentre pedali.
-                    val p = arricchiti[scelta] ?: alt.percorso
-                    Archivio.salva(ctx, p)
-                    apri(p.id)
-                }
                 if (!arricchiti.containsKey(scelta)) {
                     Text("Cerco nomi delle vie e riferimenti…", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
                 }
@@ -570,13 +585,15 @@ private fun Interruttore(testo: String, acceso: Boolean, cambia: (Boolean) -> Un
  * I preferiti hanno lo sfondo grigio e la × per toglierli; poi vie, civici e luoghi.
  */
 @Composable
-private fun Tendina(lista: List<LuogoTrovato>, aspettaCivico: Boolean, modifier: Modifier, scegli: (LuogoTrovato) -> Unit, togli: (LuogoTrovato) -> Unit) {
-    if (lista.isEmpty() && !aspettaCivico) return
+private fun Tendina(lista: List<LuogoTrovato>, aspettaCivico: Boolean, vuoto: String?, modifier: Modifier, scegli: (LuogoTrovato) -> Unit, togli: (LuogoTrovato) -> Unit) {
+    if (lista.isEmpty() && !aspettaCivico && vuoto == null) return
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface),
     ) {
+        if (lista.none { it.ordine == -1 } && vuoto != null) Text(vuoto, Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
         if (aspettaCivico) Text("Ora scrivi il numero civico.", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             style = MaterialTheme.typography.titleMedium, color = ArancioneScuro)
         lista.forEach { l ->
