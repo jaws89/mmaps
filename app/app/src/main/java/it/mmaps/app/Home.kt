@@ -210,19 +210,20 @@ fun SchermataHome(apri: (String) -> Unit) {
     ) {
         val bordo = Modifier.padding(horizontal = 16.dp)
 
-        // 1. Il nome dell'app, piccolo
+        // Il nome dell'app, in alto
         Column(bordo) {
             Text("MMaps", style = MaterialTheme.typography.titleLarge, color = ArancioneScuro)
             Text("Meno svolte. Una strada più facile da ricordare.", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
         }
 
-        // 2. Da e A, grandi. Toccando il campo si apre la tendina: preferiti, poi vie, poi civico.
+        // 1. Da e A
         CampoRicerca(
             // Vuoto = parto da dove sono: lo scriviamo chiaro anche senza toccare il campo.
-            etichetta = if (daTesto.isEmpty()) "Da: la mia posizione" else "Da", valore = daTesto, segnaposto = "Via, poi numero",
+            etichetta = if (daTesto.isEmpty()) "Da: la mia posizione" else "Da", valore = daTesto, segnaposto = "La mia posizione",
             cambia = { scrivi(it) }, attivo = { if (campo != "da") viaScelta = null; campo = "da" }, modifier = bordo,
         )
         if (campo == "da") Tendina(suggerimenti, viaScelta != null, bordo, ::scegli) { p -> togliPreferito(p) }
+        fun daPreferito(p: Preferito) = LuogoTrovato(p.punto, p.nome, p.indirizzo ?: "Preferito", p.nome)
         ZonaPreferiti(
             preferiti, senzaPunto = "Non trovo la tua posizione. Prima scrivi da dove parti.",
             // Campo vuoto = la mia posizione: si può salvare anche quella (per esempio "Casa").
@@ -230,7 +231,7 @@ fun SchermataHome(apri: (String) -> Unit) {
                 daLuogo?.let { it.punto to indirizzoDi(it) }
                     ?: (posizione ?: Ricerca.posizioneAttuale(ctx))?.let { it to Ricerca.nomeDelPunto(it) }
             },
-            usa = { p -> daLuogo = LuogoTrovato(p.punto, p.nome, p.indirizzo ?: "Preferito", p.nome); daTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
+            usa = { p -> daLuogo = daPreferito(p); daTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
             cambiati = { preferiti = it }, modifier = bordo,
         )
         CampoRicerca(
@@ -238,16 +239,17 @@ fun SchermataHome(apri: (String) -> Unit) {
             cambia = { scrivi(it) }, attivo = { if (campo != "a") viaScelta = null; campo = "a" }, modifier = bordo,
         )
         if (campo == "a") Tendina(suggerimenti, viaScelta != null, bordo, ::scegli) { p -> togliPreferito(p) }
-        // "+ Salva" sotto A solo quando c'è un indirizzo da salvare.
-        if (aLuogo != null) ZonaPreferiti(
+        ZonaPreferiti(
             preferiti, senzaPunto = "Prima scegli dove vai: scrivi la via nel campo \"A\".",
             daSalvare = { aLuogo?.let { it.punto to indirizzoDi(it) } },
-            usa = { p -> aLuogo = LuogoTrovato(p.punto, p.nome, p.indirizzo ?: "Preferito", p.nome); aTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
+            usa = { p -> aLuogo = daPreferito(p); aTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
             cambiati = { preferiti = it }, modifier = bordo,
         )
+        // Le scelte del percorso, come sul sito. Cambiarle ricalcola i percorsi.
+        PannelloScelte(scelte, bordo) { nuove -> scelte = nuove; nuove.salva(ctx); if (aLuogo != null) calcola() }
         messaggio?.let { Text(it, bordo, style = MaterialTheme.typography.bodyLarge) }
 
-        // 3. Mappa, percorso scelto e "Vai"
+        // 2. Mappa e 3 percorsi
         if (alternative.isNotEmpty()) {
             VistaMappa(Modifier.fillMaxWidth().height(300.dp), persa = { mappa = null }) { m, s -> mappa = m to s }
             Column(bordo, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -257,15 +259,12 @@ fun SchermataHome(apri: (String) -> Unit) {
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .border(if (scelto) 3.dp else 1.dp, if (scelto) Arancione else GrigioScuro, RoundedCornerShape(16.dp))
-                            .clickable { scelta = i }.padding(horizontal = 16.dp, vertical = if (scelto) 16.dp else 10.dp),
+                            .border(if (scelto) 3.dp else 2.dp, if (scelto) Arancione else GrigioScuro, RoundedCornerShape(16.dp))
+                            .clickable { scelta = i }.padding(16.dp),
                     ) {
-                        // Il percorso scelto è grande; gli altri restano piccoli.
-                        Text(alt.titolo, style = if (scelto) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                            color = if (scelto) MaterialTheme.colorScheme.onSurface else GrigioScuro)
+                        Text(alt.titolo, style = MaterialTheme.typography.titleLarge)
                         Text("${p.svolte} svolte, ${kmScritti(p.lunghezza)}, ${tempoScritto(alt.tempo)} ${if (scelte.aPiedi) "a piedi" else "in bici"}",
-                            style = if (scelto) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                            color = if (scelto) MaterialTheme.colorScheme.onSurface else GrigioScuro)
+                            style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 if (alternative.size < 3) Text(
@@ -284,44 +283,43 @@ fun SchermataHome(apri: (String) -> Unit) {
             }
         }
 
-        // 4. Le scelte del percorso, chiuse in una riga. Cambiarle ricalcola i percorsi.
-        PannelloScelte(scelte, bordo) { nuove -> scelte = nuove; nuove.salva(ctx); if (aLuogo != null) calcola() }
-
-        // 5. In fondo, più piccoli: percorsi recenti, le mie note, impostazioni.
-        Spacer(Modifier.height(8.dp))
-        Text("Percorsi recenti", bordo, style = MaterialTheme.typography.titleMedium, color = GrigioScuro)
-        val elenco = recenti
-        when {
-            elenco == null -> Text("Cerco i percorsi…", bordo, style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
-            elenco.isEmpty() -> Text("Nessun percorso dal sito.", bordo, style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
-            else -> LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(elenco, key = { it.id }) { p ->
-                    Column(
-                        Modifier.width(180.dp).clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, GrigioScuro, RoundedCornerShape(16.dp))
-                            .clickable { apri(p.id) }.padding(12.dp),
-                    ) {
-                        Text(p.nome, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-                        Text("${p.svolte} svolte, ${kmScritti(p.lunghezza)}", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
-                    }
-                }
-            }
-        }
-
+        // 3. Percorsi recenti (dal sito)
         // Le mie note: punti miei sulla mappa ("Agenzia tal dei tali"), usati come riferimenti.
         var mappaNote by remember { mutableStateOf(false) }
-        var impostazioni by remember { mutableStateOf(false) }
-        Row(bordo.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            LinkPiccolo("Le mie note") { mappaNote = true }
-            LinkPiccolo("Impostazioni") { impostazioni = true }
-        }
+        PulsanteSecondario("Le mie note", bordo.fillMaxWidth()) { mappaNote = true }
         if (mappaNote) androidx.compose.ui.window.Dialog(
             onDismissRequest = { mappaNote = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         ) {
             SchermataNote(posizione) { mappaNote = false; ambito.launch { runCatching { note = Database.note().map { it.punto to it.testo } } } }
         }
+
+        Text("Percorsi recenti", bordo.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge)
+        val elenco = recenti
+        when {
+            elenco == null -> Text("Cerco i percorsi…", bordo, style = MaterialTheme.typography.bodyLarge)
+            elenco.isEmpty() -> Text("Nessun percorso dal sito.", bordo, style = MaterialTheme.typography.bodyLarge)
+            else -> LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(elenco, key = { it.id }) { p ->
+                    Column(
+                        Modifier.width(200.dp).clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
+                            .clickable { apri(p.id) }.padding(16.dp),
+                    ) {
+                        Text(p.nome, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                        Text("${p.svolte} svolte, ${kmScritti(p.lunghezza)}", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
+                    }
+                }
+            }
+        }
+
+        // 4. In fondo, piccolo: le impostazioni (voce, profilo, esci). In bici non si toccano per sbaglio.
+        var impostazioni by remember { mutableStateOf(false) }
+        Spacer(Modifier.height(24.dp))
+        Text("Impostazioni", bordo.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+            .clickable { impostazioni = true }.padding(vertical = 12.dp),
+            style = MaterialTheme.typography.bodyLarge, color = GrigioScuro)
         if (impostazioni) androidx.compose.ui.window.Dialog(
             onDismissRequest = { impostazioni = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
@@ -329,13 +327,6 @@ fun SchermataHome(apri: (String) -> Unit) {
             PannelloImpostazioni(voce, { voce = it }, voci, mappaMilano, provando, { provando = it }) { impostazioni = false }
         }
     }
-}
-
-/** Una scritta piccola e grigia che si tocca (Le mie note, Impostazioni). */
-@Composable
-private fun LinkPiccolo(testo: String, tocca: () -> Unit) {
-    Text(testo, Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).clickable { tocca() }.padding(vertical = 12.dp),
-        style = MaterialTheme.typography.bodyLarge, color = GrigioScuro)
 }
 
 @Composable
@@ -354,7 +345,7 @@ private fun CampoRicerca(etichetta: String, valore: String, segnaposto: String, 
 }
 
 /**
- * Sotto Da e sotto A, come sul sito: "+ Salva questo indirizzo". I preferiti sono nella tendina del campo.
+ * Sotto Da e sotto A, come sul sito: i tuoi preferiti (Casa, Ufficio…) e "+ Salva questo indirizzo".
  * daSalvare() dà il punto da salvare con il suo indirizzo, oppure null se non c'è ancora.
  */
 @Composable
@@ -373,6 +364,30 @@ private fun ZonaPreferiti(
     var lavoro by remember { mutableStateOf(false) }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (preferiti.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                preferiti.forEach { p ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(16.dp))
+                            .border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(p.nome, Modifier.heightIn(min = 48.dp).clickable { usa(p) }
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text("×", Modifier.heightIn(min = 48.dp).clickable {
+                            ambito.launch {
+                                runCatching { Database.togliPreferito(p.id) }
+                                    .onSuccess { cambiati(preferiti - p) }
+                                    .onFailure { aiuto = "Non riesco a togliere il preferito. Controlla internet." }
+                            }
+                        }.padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                            style = MaterialTheme.typography.titleMedium, color = GrigioScuro)
+                    }
+                }
+            }
+        }
         val punto = scrivendo
         if (punto == null) {
             Text("+ Salva questo indirizzo",
@@ -507,20 +522,7 @@ private fun PannelloImpostazioni(
 @Composable
 private fun PannelloScelte(sc: Scelte, modifier: Modifier, cambia: (Scelte) -> Unit) {
     var cursore by remember(sc.cursore) { mutableStateOf(sc.cursore.toFloat()) }
-    var aperto by remember { mutableStateOf(false) }
-    val svolte = when { sc.cursore < 34 -> "poche svolte"; sc.cursore < 67 -> "svolte in equilibrio"; else -> "tante svolte" }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // Chiuso: una riga sola con le scelte di adesso. Si apre con un tocco.
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
-                .border(1.dp, GrigioScuro, RoundedCornerShape(16.dp)).clickable { aperto = !aperto }
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("${if (sc.aPiedi) "A piedi" else "Bici"}, $svolte", style = MaterialTheme.typography.bodyLarge)
-            Text(if (aperto) "Chiudi" else "Cambia", style = MaterialTheme.typography.titleMedium, color = ArancioneScuro)
-        }
-        if (!aperto) return@Column
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(false to "Bici", true to "A piedi").forEach { (piedi, nome) ->
                 val scelto = sc.aPiedi == piedi
