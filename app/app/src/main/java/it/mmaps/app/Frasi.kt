@@ -1,6 +1,6 @@
 package it.mmaps.app
 
-// MMaps – le frasi che la voce dice in bici.
+// MMaps – le frasi che la voce dice in bici e a piedi.
 // Stesse regole del sito (svolte.js), ma pensate per il navigatore:
 //   a circa 300 metri: "Tra 300 metri, al semaforo, dove c'è la metro Palestro sulla sinistra, gira a sinistra in corso Venezia."
 //   a circa 50 metri:  "Ora gira a sinistra in corso Venezia."
@@ -53,47 +53,92 @@ object Frasi {
         if (r.lato != null) "${r.frase} sulla ${r.lato}" else r.frase
     }
 
-    /** Tutte le frasi del percorso, in ordine. */
+    /** "via Padova", "via Padova e via Arquà", "via Padova, via Arquà e viale Monza" */
+    private fun elenco(nomi: List<String>): String =
+        if (nomi.size <= 1) nomi.joinToString() else nomi.dropLast(1).joinToString(", ") + " e " + nomi.last()
+
+    /** Tutte le frasi del percorso, in ordine di strada. */
     fun annunci(p: Percorso): List<Annuncio> {
         val d = p.dati
+        val piedi = d.aPiedi == true
+        // Bici: avvisi a circa 300 e 50 metri. A piedi: a circa 50 e 15 metri.
+        val lontano = if (piedi) 50.0 else LONTANO
+        val vicinoM = if (piedi) 15.0 else VICINO
+        val margine = if (piedi) 30.0 else 100.0
+        // Spazio minimo tra due frasi lungo il rettilineo (a piedi vai piano, in bici più veloce).
+        val spazio = if (piedi) 40.0 else 150.0
         val lista = mutableListOf<Annuncio>()
         var viaPrima = d.viaPartenza
-        val prima = d.svolte.firstOrNull()
+        val totale = d.lunghezza.takeIf { it > 0 } ?: p.lunghezza.toDouble()
+        val tappe = d.lungo ?: emptyList()
+
+        /** Le frasi lungo un rettilineo, tra "da" e "a" (metri dall'inizio). */
+        fun rettilineo(chiave: String, da: Double, a: Double, via: String?, ultimo: Boolean = false) {
+            val dentro = tappe.filter { it.km > da && it.km < a }
+            // Appena inizia il tratto: quanto è lungo e che vie attraversi.
+            val lungo = a - da
+            val incroci = dentro.filter { it.tipo == "incrocio" }.map { it.testo }.distinct()
+            if (lungo > (if (piedi) 120.0 else 400.0)) {
+                val frase = buildString {
+                    append("Ora vai dritto per ${metri(lungo)}")
+                    if (via != null && da > 0) append(" su ${scritta(via)}")
+                    append(".")
+                    if (incroci.isNotEmpty()) append(" Attraverserai ${elenco(incroci.take(3))}.")
+                }
+                lista += Annuncio("$chiave-dritto", da + (if (da > 0) 20.0 else 0.0), frase)
+            }
+            // Durante il tratto: ogni via da attraversare (a piedi) e i riferimenti da vedere.
+            var ultima = da + (if (piedi) 20.0 else 40.0)
+            // Prima della svolta lasciamo spazio ai suoi avvisi; nell'ultimo tratto si arriva fino all'arrivo.
+            val limite = if (ultimo) a else a - lontano - margine / 2
+            for ((n, t) in dentro.withIndex()) {
+                val quando = t.km - (if (t.tipo == "incrocio") (if (piedi) 25.0 else 80.0) else (if (piedi) 35.0 else 120.0))
+                if (quando < ultima || quando > limite) continue
+                val frase = when {
+                    t.tipo == "incrocio" && piedi -> "Attraversa ${t.testo}. Poi sempre dritto."
+                    t.tipo == "incrocio" -> "Superi ${t.testo}. Sempre dritto."
+                    !piedi && t.priorita < 2 -> continue
+                    else -> "Sei sulla strada giusta: tra poco vedrai ${t.testo}" + (t.lato?.let { " sulla $it" } ?: "") + "."
+                }
+                lista += Annuncio("$chiave-lungo-$n", quando, frase)
+                ultima = quando + spazio
+            }
+        }
 
         // Partenza
-        val inizio = buildString {
-            append(if (d.viaPartenza != null) "Parti da ${scritta(d.viaPartenza)}." else "Si parte.")
-            if (prima != null && prima.dopo > LONTANO + 100) append(" Prosegui dritto per ${metri(prima.dopo)}.")
-        }
+        val inizio = if (d.viaPartenza != null) "Parti da ${scritta(d.viaPartenza)}." else "Si parte."
         lista += Annuncio("inizio", 0.0, inizio)
 
         d.svolte.forEachIndexed { i, s ->
+            val viaTratto = viaPrima
             val azione = azione(s, viaPrima)
             if (s.via != null) viaPrima = s.via
             val luogo = luogo(s)
             val rif = riferimento(s)
             val inizioTratto = if (i == 0) 0.0 else d.svolte[i - 1].km
+            rettilineo("tratto-$i", inizioTratto, s.km, viaTratto)
 
             // Avviso lontano: solo se il tratto è abbastanza lungo.
-            if (s.km - inizioTratto > LONTANO + 100) {
-                val pezzi = mutableListOf("Tra ${metri(LONTANO)}")
+            if (s.km - inizioTratto > lontano + margine) {
+                val pezzi = mutableListOf("Tra ${metri(lontano)}")
                 pezzi += luogo
                 rif?.let { pezzi += "dove c'è $it" }
-                lista += Annuncio("svolta-$i-lontano", s.km - LONTANO, "${pezzi.joinToString(", ")}, $azione.", i)
+                lista += Annuncio("svolta-$i-lontano", s.km - lontano, "${pezzi.joinToString(", ")}, $azione.", i)
             }
             // Avviso vicino: "Ora gira a sinistra in corso Venezia."
             val vicino = buildString {
                 append("Ora ")
                 append(azione)
-                if (luogo.isNotEmpty() && s.km - inizioTratto <= LONTANO + 100) append(", ${luogo.joinToString(", ")}")
-                if (rif != null && s.km - inizioTratto <= LONTANO + 100) append(", dove c'è $rif")
+                if (luogo.isNotEmpty() && s.km - inizioTratto <= lontano + margine) append(", ${luogo.joinToString(", ")}")
+                if (rif != null && s.km - inizioTratto <= lontano + margine) append(", dove c'è $rif")
                 append(".")
             }
-            lista += Annuncio("svolta-$i-vicino", maxOf(inizioTratto, s.km - VICINO), vicino, i)
+            lista += Annuncio("svolta-$i-vicino", maxOf(inizioTratto, s.km - vicinoM), vicino, i)
         }
+        // L'ultimo tratto, fino all'arrivo.
+        rettilineo("tratto-fine", d.svolte.lastOrNull()?.km ?: 0.0, totale - 30, viaPrima, ultimo = true)
 
-        val totale = d.lunghezza.takeIf { it > 0 } ?: p.lunghezza.toDouble()
         lista += Annuncio("arrivo", maxOf(0.0, totale - 30), "Sei arrivato. ${maiuscola(p.arrivo.nome ?: "")}".trim())
-        return lista
+        return lista.sortedBy { it.km }
     }
 }

@@ -9,8 +9,9 @@ const Osm = (() => {
     "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
   ];
-  const ATTESA_MAX = 30000; // millisecondi
+  const ATTESA_MAX = 60000; // millisecondi
 
   const ll = (p) => `${p[1].toFixed(6)},${p[0].toFixed(6)}`;
 
@@ -33,10 +34,13 @@ const Osm = (() => {
     const linea = lineaSemplice(coordinate);
     const cerca = [
       `nwr(around:50,${linea})[shop~"^(supermarket|car|convenience|department_store|mall)$"];`,
-      `nwr(around:50,${linea})[amenity~"^(fuel|fast_food|pharmacy|bank|hospital|place_of_worship|cinema|theatre|school|university|post_office)$"];`,
-      `nwr(around:50,${linea})[historic~"^(memorial|monument|statue)$"];`,
+      `nwr(around:50,${linea})[shop][name];`,
+      `nwr(around:50,${linea})[amenity~"^(fuel|fast_food|pharmacy|bank|hospital|place_of_worship|cinema|theatre|school|university|post_office|townhall|library|police|fire_station|marketplace|fountain)$"];`,
+      `nwr(around:50,${linea})[amenity~"^(cafe|bar|restaurant|ice_cream|pub)$"][name];`,
+      `nwr(around:50,${linea})[historic~"^(memorial|monument|statue|castle|tower)$"];`,
       `nwr(around:50,${linea})[tourism=artwork];`,
-      `nwr(around:50,${linea})[railway~"^(subway_entrance|station|level_crossing)$"];`,
+      `nwr(around:50,${linea})[railway~"^(subway_entrance|station|level_crossing|tram_stop)$"];`,
+      `node(around:30,${linea})[highway=bus_stop];`,
       `node(around:20,${linea})[highway=traffic_signals];`,
       `nwr(around:40,${linea})[place=square];`,
     ].join("");
@@ -45,7 +49,7 @@ const Osm = (() => {
       `way(around:25,${linea})[highway][name]->.vie;.vie out tags geom;` +
       `(${cerca})->.rif;.rif out tags center;`;
 
-    const tentativi = SERVER.map(async (url) => {
+    const tentativi = () => SERVER.map(async (url) => {
       const risposta = await fetch(url, {
         method: "POST",
         body: new URLSearchParams({ data: domanda }),
@@ -56,7 +60,13 @@ const Osm = (() => {
       if (!Array.isArray(dati.elements)) throw new Error("overpass vuoto");
       return dati.elements;
     });
-    const elementi = await Promise.any(tentativi);
+    // I server a volte sono pieni: riproviamo fino a 4 volte, aspettando sempre un po' di più.
+    let elementi = null;
+    for (const attesa of [0, 10000, 20000, 40000]) {
+      if (attesa) await new Promise((ok) => setTimeout(ok, attesa));
+      try { elementi = await Promise.any(tentativi()); break; } catch (e) { /* riproviamo */ }
+    }
+    if (!elementi) throw new Error("overpass non risponde");
 
     // Le vie hanno la forma ("geometry"); i riferimenti hanno un punto solo.
     const risultato = { vie: [], riferimenti: [] };

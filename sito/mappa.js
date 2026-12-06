@@ -14,7 +14,33 @@ const Mappa = (() => {
     zoom: 13,
     attributionControl: { compact: false },
   });
-  mappa.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  // La bussola: se giri la mappa (tasto destro, o due dita sul telefono), un clic la rimette con il nord in alto.
+  mappa.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right");
+
+  // Le altre vie ben visibili, per orientarsi (nella mappa chiara sono quasi bianche su grigio).
+  mappa.on("load", () => {
+    if (notte) return;
+    const colore = (id, c) => { if (mappa.getLayer(id)) mappa.setPaintProperty(id, "line-color", c); };
+    colore("highway_minor", "#FFFFFF");
+    colore("highway_path", "#D3D1C7");
+    ["highway_major_casing", "highway_motorway_casing", "highway_motorway_bridge_casing"].forEach((id) => colore(id, "#A9A79F"));
+    const piccole = mappa.getLayer("highway_minor");
+    if (piccole && !mappa.getLayer("mmaps_vie_bordo")) {
+      mappa.addLayer({
+        id: "mmaps_vie_bordo", type: "line", source: piccole.source, "source-layer": piccole.sourceLayer,
+        filter: mappa.getFilter("highway_minor"), minzoom: piccole.minzoom || 0,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#B4B2A9", "line-width": ["interpolate", ["exponential", 1.55], ["zoom"], 13, 3, 20, 24] },
+      }, "highway_minor");
+    }
+    ["highway-name-minor", "highway-name-major", "highway-name-path"].forEach((id) => {
+      if (!mappa.getLayer(id)) return;
+      mappa.setPaintProperty(id, "text-color", "#3F3E3A");
+      mappa.setPaintProperty(id, "text-halo-color", "#FFFFFF");
+      mappa.setPaintProperty(id, "text-halo-width", 2);
+    });
+    if (mappa.getLayer("background")) mappa.setPaintProperty("background", "background-color", "#ECEBE6");
+  });
 
   const pronta = new Promise((ok) => mappa.on("load", ok));
 

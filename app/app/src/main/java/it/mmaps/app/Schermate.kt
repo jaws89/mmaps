@@ -165,6 +165,34 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
         if (nuovo.id == id) { percorso = nuovo; navigatore?.aggiorna(nuovo) }
     }
 
+    // Percorso arrivato dal sito: aggiungiamo le vie da attraversare e i riferimenti lungo i rettilinei.
+    // (I percorsi fatti sul telefono li completa già la schermata principale.)
+    LaunchedEffect(percorso?.id) {
+        val p = percorso ?: return@LaunchedEffect
+        if (p.dati.lungo != null || p.id.startsWith("telefono-")) return@LaunchedEffect
+        val lungo = runCatching { Calcolo.completaLungo(p) }.getOrNull()?.dati?.lungo ?: return@LaunchedEffect
+        // Aggiungiamo solo "lungo" all'ultima versione salvata, senza perdere niente.
+        val ultimo = Archivio.carica(ctx, p.id)
+        if (ultimo != null && ultimo.dati.lungo == null) Archivio.salva(ctx, ultimo.copy(dati = ultimo.dati.copy(lungo = lungo)))
+        val attuale = percorso
+        if (attuale?.id == p.id && attuale.dati.lungo == null) {
+            val nuovo = attuale.copy(dati = attuale.dati.copy(lungo = lungo))
+            percorso = nuovo; navigatore?.aggiorna(nuovo)
+        }
+    }
+
+    // Sei arrivato: l'omino che salta, poi "Fine" ti riporta alla schermata iniziale.
+    val statoNav by (navigatore?.stato ?: remember { kotlinx.coroutines.flow.MutableStateFlow(StatoNavigazione()) }).collectAsState()
+    if (statoNav.arrivato && navigatore != null) {
+        val p = percorso
+        SchermataArrivo(
+            aPiedi = navigatore!!.aPiediAttivo,
+            nome = p?.nome,
+            dettagli = p?.let { "${Frasi.metri(it.lunghezza.toDouble())}, ${it.svolte} svolte" },
+        ) { navigatore?.ferma(); navigatore = null; indietro() }
+        return
+    }
+
     LaunchedEffect(navigatore, mappa) {
         val (m, s) = mappa ?: return@LaunchedEffect
         val nav = navigatore ?: return@LaunchedEffect
@@ -175,7 +203,21 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        VistaMappa(Modifier.fillMaxWidth().weight(1f), persa = { mappa = null }) { m, s -> mappa = m to s }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            VistaMappa(Modifier.fillMaxSize(), persa = { mappa = null }) { m, s -> mappa = m to s }
+            // In navigazione: un tocco e la mappa torna a seguirti.
+            if (navigatore != null) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp).clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.background).border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
+                        .clickable { mappa?.first?.let { Mappa.centra(it) } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.gps), contentDescription = "Centra la mappa su di me",
+                        tint = Arancione, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
 
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val p = percorso

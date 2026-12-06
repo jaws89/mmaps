@@ -61,8 +61,22 @@ th{font-size:14px;color:var(--soft)}
 .next{background:light-dark(#e8e8e3,#2a2e35);color:var(--soft)}
 .foot{background:var(--nero);color:#c9ccd1;font-size:15px}
 .foot b{color:#fff}
-@media(max-width:820px){.heroGrid{grid-template-columns:1fr}.step{grid-template-columns:1fr}.step .ph{max-width:220px}.prob{grid-template-columns:1fr}}
-@media(max-width:600px){.ph:not(.mid){display:none}.ph.mid{max-width:240px}.nums{grid-template-columns:1fr}body{font-size:16px}.route{padding-left:40px}}
+@page{size:A4;margin:12mm}
+@media print{
+ :root{color-scheme:light}
+ body{font-size:13px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .band{padding:18px 8px}
+ h1{font-size:44px}h2{font-size:26px}h3{font-size:17px}.lead{font-size:15px}
+ .heroGrid{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px}
+ .ph{max-width:150px!important}.ph.mid{max-width:170px!important}
+ .step{grid-template-columns:minmax(0,1fr) 150px;margin-bottom:22px;break-inside:avoid}
+ .box,.say,tr,.voci{break-inside:avoid}
+ .prob{grid-template-columns:1fr 1fr}
+ .cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+ section{break-inside:auto}
+}
+@media screen and (max-width:820px){.heroGrid{grid-template-columns:1fr}.step{grid-template-columns:1fr}.step .ph{max-width:220px}.prob{grid-template-columns:1fr}}
+@media screen and (max-width:600px){.ph:not(.mid){display:none}.ph.mid{max-width:240px}.nums{grid-template-columns:1fr}body{font-size:16px}.route{padding-left:40px}}
 </style>
 </head>
 <body>
@@ -80,7 +94,7 @@ th{font-size:14px;color:var(--soft)}
    </div>
   </div>
   <div class="phones">
-   <div class="ph"><img src="img/1-home.jpg" alt="Schermata principale con Da, A e Vai"></div>
+   <div class="ph"><img src="img/1-home.jpg" alt="Schermata principale con Da, A e Parti"></div>
    <div class="ph mid"><img src="img/5-navigazione.jpg" alt="Navigazione: freccia grande e distanza"></div>
    <div class="ph"><img src="img/4-percorsi.jpg" alt="Mappa con i tre percorsi"></div>
   </div>
@@ -107,9 +121,10 @@ th{font-size:14px;color:var(--soft)}
    <div class="step" data-n="1">
     <div>
      <h3>Apri l'app e scegli dove vai</h3>
-     <p>In alto c'è "Da: la mia posizione": la partenza è già dove sei. Sotto scrivi dove vai, nel campo "A".</p>
-     <ul><li>Tocchi il campo e compaiono gli indirizzi che hai salvato, come Casa o Ufficio.</li>
-     <li>Con "+ Salva questo indirizzo" ne aggiungi uno nuovo.</li></ul>
+     <p>"Da" si riempie da solo: l'app prende dal GPS la via in cui sei. Tu scrivi solo dove vai, nel campo "A".</p>
+     <ul><li>"Da" e "A" sono grandi e marcati: sono le due cose che contano.</li>
+     <li>Sotto, in piccolo e in grigio, "Indirizzi salvati" apre un menu con Casa, Ufficio e gli altri posti che usi spesso.</li>
+     <li>Con "+ Salva" aggiungi un indirizzo nuovo.</li></ul>
     </div>
     <div class="ph"><img src="img/1-home.jpg" alt="Schermata principale"></div>
    </div>
@@ -148,8 +163,8 @@ th{font-size:14px;color:var(--soft)}
 
    <div class="step" data-n="5">
     <div>
-     <h3>Tocchi "Vai" e si parte</h3>
-     <p>Il pulsante arancione grande fa partire subito il navigatore. Sullo schermo c'è solo l'essenziale: la freccia della prossima svolta, la distanza e una frase breve.</p>
+     <h3>Tocchi "Parti" e si va</h3>
+     <p>Il pulsante arancione grande, con la freccia del navigatore, fa partire subito la navigazione. Sullo schermo c'è solo l'essenziale: la freccia della prossima svolta, la distanza e una frase breve.</p>
      <ul><li>La tua posizione è una freccia arancione che punta dove vai.</li>
      <li>Lo schermo resta acceso durante il viaggio.</li></ul>
     </div>
@@ -234,7 +249,7 @@ th{font-size:14px;color:var(--soft)}
 
 <section class="band foot">
  <div class="w">
-  <p><b>MMaps</b>, versione 0.8.2. App Android e sito web, per Milano.</p>
+  <p><b>MMaps</b>, versione 0.9. App Android e sito web, per Milano.</p>
   <p>Le schermate sono dell'app vera, fotografate su un telefono di prova.</p>
  </div>
 </section>

@@ -47,6 +47,18 @@ data class DatiPercorso(
     val contate: Int = 0,
     val leggere: Int = 0,
     val lunghezza: Double = 0.0,
+    val aPiedi: Boolean? = null,        // null = percorso vecchio o dal sito: vale la scelta del telefono
+    val lungo: List<Tappa>? = null,     // incroci e riferimenti lungo i rettilinei
+)
+
+/** Una cosa che incontri lungo un rettilineo: una via da attraversare o un riferimento. */
+@Serializable
+data class Tappa(
+    val km: Double,                  // metri dall'inizio del percorso
+    val tipo: String,                // "incrocio" oppure "riferimento"
+    val testo: String,               // "via Padova" oppure "il distributore Eni"
+    val lato: String? = null,        // "destra" / "sinistra" (solo riferimenti)
+    val priorita: Int = 0,
 )
 
 @Serializable

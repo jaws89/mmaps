@@ -423,6 +423,7 @@
       })),
       viaPartenza: r.viaPartenza, finale: r.finale,
       contate: r.contate, leggere: r.leggere, lunghezza: r.lunghezza,
+      aPiedi: modoPiedi.checked,
     };
     scriviStato("Lo mando al telefono…");
     try {

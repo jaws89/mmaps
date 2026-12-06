@@ -27,14 +27,18 @@ data class StatoNavigazione(
     val distanzaSvolta: Double? = null,   // metri alla prossima svolta
     val fuoriPercorso: Boolean = false,
     val gpsTrovato: Boolean = false,
+    val arrivato: Boolean = false,        // sei arrivato: il GPS si è fermato
 )
 
 class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
-    private var p = percorsoIniziale
+    // Bici o a piedi: i percorsi del sito non lo dicono, vale la scelta fatta sul telefono.
+    private val aPiedi = percorsoIniziale.dati.aPiedi ?: Scelte.carica(ctx).aPiedi
+    private fun conModo(x: Percorso) = if (x.dati.aPiedi == aPiedi) x else x.copy(dati = x.dati.copy(aPiedi = aPiedi))
+    private var p = conModo(percorsoIniziale)
     private var coord = p.dati.coordinate
     private var progressivo = progressivi(coord)
     /** Il percorso che stai seguendo: cambia se sbagli strada e ne calcoliamo uno nuovo. */
-    val percorsoAttuale = MutableStateFlow(percorsoIniziale)
+    val percorsoAttuale = MutableStateFlow(p)
     private var fuoriDiFila = 0
     private var ultimiFatti = 0.0
     private var ricalcolando = false
@@ -62,6 +66,7 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         // Se una frase non è ancora pronta, la prepara al momento (1-3 secondi sul Samsung A12).
         lettore = ambito.launch {
             for (a in coda) runCatching {
+                android.util.Log.i("MMaps", "voce: ${a.testo}")
                 val f = Archivio.audio(ctx, p, a)
                 if (!f.exists()) Voce.prepara(ctx, a.testo, f)
                 Voce.suona(ctx, f)
@@ -88,9 +93,9 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
     fun aggiorna(nuovo: Percorso) {
         // Nomi e riferimenti di un percorso che non segui più (hai cambiato strada): li ignoriamo.
         if (nuovo.id != p.id) return
-        p = nuovo
-        percorsoAttuale.value = nuovo
-        annunci = Frasi.annunci(nuovo)
+        p = conModo(nuovo)
+        percorsoAttuale.value = p
+        annunci = Frasi.annunci(p)
         if (_stato.value.attivo) preparaInAnticipo()
     }
 
@@ -102,11 +107,15 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         _stato.value = _stato.value.copy(attivo = false)
     }
 
+    /** Bici o a piedi (per l'omino dell'arrivo). */
+    val aPiediAttivo get() = aPiedi
+
     /** L'ultima posizione GPS: la mappa la usa per spostare la freccia. */
     val posizione = MutableStateFlow<Location?>(null)
 
     private fun aggiorna(pos: Location) {
         posizione.value = pos
+        if (_stato.value.arrivato) return
         if (pos.accuracy > 40) return // GPS ancora impreciso: aspettiamo
         val qui = listOf(pos.longitude, pos.latitude)
         val (fatti, distanza) = proietta(qui)
@@ -133,6 +142,16 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         fuoriDiFila = 0
         ultimiFatti = fatti
         avvisatoFuori = false
+
+        // Arrivato (a meno di 25 metri dalla fine): diciamo "Sei arrivato" e fermiamo il GPS.
+        val totale = progressivo.lastOrNull() ?: 0.0
+        if (totale > 0 && fatti >= totale - 25) {
+            annunci.firstOrNull { it.chiave == "arrivo" && it.chiave !in detti }?.let { detti += it.chiave; coda.trySend(it) }
+            lm.removeUpdates(ascolta)
+            preparatore?.cancel()
+            _stato.value = _stato.value.copy(arrivato = true, prossima = null)
+            return
+        }
 
         // Le frasi da dire adesso (quelle già superate da poco, non quelle vecchie).
         for (a in annunci) {
@@ -166,7 +185,8 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         }
     }
 
-    private fun cambiaPercorso(nuovo: Percorso) {
+    private fun cambiaPercorso(nuovoGrezzo: Percorso) {
+        val nuovo = conModo(nuovoGrezzo)
         p = nuovo
         coord = nuovo.dati.coordinate
         progressivo = progressivi(coord)

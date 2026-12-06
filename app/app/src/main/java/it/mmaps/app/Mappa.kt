@@ -53,6 +53,35 @@ object Mappa {
             .build()
     }
 
+    /**
+     * Le altre vie ben visibili, per orientarsi: nella mappa "positron" sono quasi bianche su grigio chiaro.
+     * Le facciamo grigie con il bordo più scuro, e i nomi delle vie più scuri. Il percorso arancione resta sopra.
+     */
+    fun vieVisibili(style: Style) {
+        fun linea(id: String, colore: String) = style.getLayerAs<LineLayer>(id)?.setProperties(lineColor(colore))
+        linea("highway_minor", "#FFFFFF")
+        linea("highway_path", "#D3D1C7")
+        linea("highway_major_casing", "#A9A79F")
+        linea("highway_motorway_casing", "#A9A79F")
+        linea("highway_motorway_bridge_casing", "#A9A79F")
+        // Un bordo grigio anche per le vie piccole (le più numerose in città).
+        val piccole = style.getLayerAs<LineLayer>("highway_minor")
+        if (piccole != null && style.getLayer("mmaps_vie_bordo") == null) {
+            val bordo = LineLayer("mmaps_vie_bordo", piccole.sourceId).withSourceLayer(piccole.sourceLayer)
+            bordo.setFilter(piccole.filter ?: Expression.literal(true))
+            bordo.setMinZoom(piccole.minZoom)
+            bordo.setProperties(
+                lineColor("#B4B2A9"), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+                lineWidth(Expression.interpolate(Expression.exponential(1.55f), Expression.zoom(),
+                    Expression.stop(13, 3f), Expression.stop(20, 24f))))
+            style.addLayerBelow(bordo, "highway_minor")
+        }
+        listOf("highway-name-minor", "highway-name-major", "highway-name-path").forEach { id ->
+            style.getLayerAs<SymbolLayer>(id)?.setProperties(textColor("#3F3E3A"), textHaloColor("#FFFFFF"), textHaloWidth(2f))
+        }
+        style.getLayer("background")?.setProperties(backgroundColor("#ECEBE6"))
+    }
+
     /** Ridisegna da capo (percorso nuovo, oppure arrivati nomi e riferimenti). */
     fun ridisegna(style: Style, p: Percorso) {
         listOf("riferimenti-nome", "svolte-numero", "svolte-cerchio", "percorso-linea", "percorso-bordo").forEach { style.removeLayer(it) }
@@ -158,6 +187,14 @@ object Mappa {
         // Attenzione all'ordine: uno spostamento della mappa DOPO "segui il GPS" lo spegne.
         if (segui) map.moveCamera(CameraUpdateFactory.zoomTo(17.0))
         lc.cameraMode = if (segui) CameraMode.TRACKING_GPS else CameraMode.NONE
+    }
+
+    /** "Centra": la mappa torna a seguirti (dopo che l'hai spostata o girata con le dita). */
+    fun centra(map: MapLibreMap) {
+        runCatching {
+            map.moveCamera(CameraUpdateFactory.zoomTo(17.0))
+            map.locationComponent.cameraMode = CameraMode.TRACKING_GPS
+        }
     }
 
     /** Una nuova posizione GPS dal navigatore: la freccia e la mappa la seguono. */
@@ -275,9 +312,17 @@ fun VistaMappa(modifier: Modifier = Modifier, persa: () -> Unit = {}, pronta: (M
         MapView(ctx).apply {
             onCreate(null)
             getMapAsync { map ->
-                map.uiSettings.isRotateGesturesEnabled = false
-                map.uiSettings.isCompassEnabled = false
-                map.setStyle(Style.Builder().fromUri(Mappa.STILE)) { style -> pronta(map, style) }
+                // La mappa si gira con due dita. Se è girata, compare la bussola: un tocco e torna con il nord in alto.
+                map.uiSettings.isRotateGesturesEnabled = true
+                map.uiSettings.isCompassEnabled = true
+                map.uiSettings.setCompassFadeFacingNorth(true)
+                map.uiSettings.compassGravity = android.view.Gravity.TOP or android.view.Gravity.END
+                val m = (16 * ctx.resources.displayMetrics.density).toInt()
+                map.uiSettings.setCompassMargins(0, m, m, 0)
+                map.setStyle(Style.Builder().fromUri(Mappa.STILE)) { style ->
+                    runCatching { Mappa.vieVisibili(style) }
+                    pronta(map, style)
+                }
             }
         }
     }

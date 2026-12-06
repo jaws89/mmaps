@@ -116,7 +116,7 @@ object Calcolo {
         for (i in 1 until c.size) p[i] = p[i - 1] + metriTra(c[i - 1], c[i])
     }
 
-    private fun prepara(g: Grezzo, da: Luogo, a: Luogo, id: String): Percorso {
+    private fun prepara(g: Grezzo, da: Luogo, a: Luogo, id: String, aPiedi: Boolean): Percorso {
         val prog = progressivo(g.coordinate)
         val svolte = mutableListOf<Svolta>()
         var ultimo = 0.0
@@ -128,11 +128,16 @@ object Calcolo {
             val i = minOf(h[0].jsonPrimitive.int, g.coordinate.size - 1)
             val rotonda = codice in ROTONDA
             val angolo = h.getOrNull(4)?.jsonPrimitive?.doubleOrNull ?: 0.0
+            // BRouter a volte dice "leggermente" anche quando la curva è ampia: guardiamo l'angolo vero.
+            val ampia = (codice in setOf(3, 6) && kotlin.math.abs(angolo) >= 40) || (codice in setOf(8, 9) && kotlin.math.abs(angolo) >= 55)
             val testo = if (rotonda) {
                 val uscita = h[2].jsonPrimitive.int
-                "alla rotonda prendi la ${ORDINALI.getOrElse(uscita - 1) { "numero $uscita" }} uscita"
-            } else TESTI[codice] ?: if (angolo < 0) "gira a sinistra" else "gira a destra"
-            val leggera = codice in LEGGERE
+                // Uscita 0: BRouter non sa il numero. Diciamo solo di passare la rotonda.
+                if (uscita < 1) "alla rotonda segui la linea arancione"
+                else "alla rotonda prendi la ${ORDINALI.getOrElse(uscita - 1) { "numero $uscita" }} uscita"
+            } else if (ampia) { if (angolo < 0) "gira a sinistra" else "gira a destra" }
+            else TESTI[codice] ?: if (angolo < 0) "gira a sinistra" else "gira a destra"
+            val leggera = codice in LEGGERE && !ampia
             svolte += Svolta(
                 punto = g.coordinate[i], km = prog[i], testo = testo, dopo = prog[i] - ultimo,
                 angolo = if (rotonda) null else angolo, rotonda = rotonda, leggera = leggera,
@@ -147,6 +152,7 @@ object Calcolo {
             dati = DatiPercorso(
                 coordinate = g.coordinate, svolte = svolte, viaPartenza = null,
                 finale = totale - ultimo, contate = numero, leggere = svolte.size - numero, lunghezza = g.lunghezza,
+                aPiedi = aPiedi,
             ),
         )
     }
@@ -168,7 +174,7 @@ object Calcolo {
             val fatte = mutableListOf<Alternativa>()
             for ((n, r) in risultati.withIndex()) {
                 val (titolo, g) = r ?: continue
-                val p = prepara(g, da, a, "telefono-$base-$n")
+                val p = prepara(g, da, a, "telefono-$base-$n", sc.aPiedi)
                 // Uguale a una già trovata (stessa lunghezza e stesse svolte)? La saltiamo.
                 if (fatte.any { kotlin.math.abs(it.percorso.lunghezza - p.lunghezza) < 30 && it.percorso.svolte == p.svolte }) continue
                 // Tempo stimato in città: bici circa 15 km/h, a piedi circa 5 km/h.
@@ -184,6 +190,7 @@ object Calcolo {
         "https://overpass-api.de/api/interpreter",
         "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
     )
 
     private class Elemento(val tags: Map<String, String>, val punto: List<Double>?, val geometria: List<List<Double>>?, val id: String)
@@ -199,28 +206,49 @@ object Calcolo {
         return punti.joinToString(",") { "%.6f,%.6f".format(java.util.Locale.US, it[1], it[0]) }
     }
 
-    /** Chiede a OpenStreetMap vie e riferimenti lungo la linea. Prova 3 server insieme: vince il primo. */
-    private suspend fun chiediOsm(coord: List<List<Double>>): List<Elemento>? = coroutineScope {
+    /**
+     * Chiede a OpenStreetMap vie e riferimenti lungo la linea.
+     * I server a volte sono pieni: riprova fino a 4 volte, aspettando sempre un po' di più (10, 20, 40 secondi).
+     */
+    private suspend fun chiediOsm(coord: List<List<Double>>): List<Elemento>? {
+        for (attesa in listOf(0L, 10_000L, 20_000L, 40_000L)) {
+            if (attesa > 0) kotlinx.coroutines.delay(attesa)
+            chiediOsmUnaVolta(coord)?.let { return it }
+        }
+        return null
+    }
+
+    /** Una domanda a OpenStreetMap: prova tutti i server insieme, vince il primo che risponde bene. */
+    private suspend fun chiediOsmUnaVolta(coord: List<List<Double>>): List<Elemento>? = coroutineScope {
         val l = lineaSemplice(coord)
         val cerca = listOf(
             """nwr(around:50,$l)[shop~"^(supermarket|car|convenience|department_store|mall)$"];""",
-            """nwr(around:50,$l)[amenity~"^(fuel|fast_food|pharmacy|bank|hospital|place_of_worship|cinema|theatre|school|university|post_office)$"];""",
-            """nwr(around:50,$l)[historic~"^(memorial|monument|statue)$"];""",
+            """nwr(around:50,$l)[shop][name];""",
+            """nwr(around:50,$l)[amenity~"^(fuel|fast_food|pharmacy|bank|hospital|place_of_worship|cinema|theatre|school|university|post_office|townhall|library|police|fire_station|marketplace|fountain)$"];""",
+            """nwr(around:50,$l)[amenity~"^(cafe|bar|restaurant|ice_cream|pub)$"][name];""",
+            """nwr(around:50,$l)[historic~"^(memorial|monument|statue|castle|tower)$"];""",
             """nwr(around:50,$l)[tourism=artwork];""",
-            """nwr(around:50,$l)[railway~"^(subway_entrance|station|level_crossing)$"];""",
+            """nwr(around:50,$l)[railway~"^(subway_entrance|station|level_crossing|tram_stop)$"];""",
+            """node(around:30,$l)[highway=bus_stop];""",
             """node(around:20,$l)[highway=traffic_signals];""",
             """nwr(around:40,$l)[place=square];""",
         ).joinToString("")
         val domanda = "[out:json][timeout:30];way(around:25,$l)[highway][name]->.vie;.vie out tags geom;($cerca)->.rif;.rif out tags center;"
         val corpo = "data=" + Ricerca.codifica(domanda)
-        val arrivi = Channel<String?>(OVERPASS.size)
-        val lavori = OVERPASS.map { url -> launch(Dispatchers.IO) { arrivi.send(runCatching { Ricerca.scarica(url, corpo, attesa = 25000) }.getOrNull()) } }
-        var testo: String? = null
-        repeat(OVERPASS.size) { if (testo == null) testo = arrivi.receive() }
+        // Ogni server risponde con i dati, oppure null (pieno, errore, pagina non valida).
+        val arrivi = Channel<JsonArray?>(OVERPASS.size)
+        val lavori = OVERPASS.map { url ->
+            launch(Dispatchers.IO) {
+                arrivi.send(runCatching {
+                    json.parseToJsonElement(Ricerca.scarica(url, corpo, attesa = 60000)).jsonObject["elements"]!!.jsonArray
+                }.getOrNull())
+            }
+        }
+        var elementi: JsonArray? = null
+        repeat(OVERPASS.size) { if (elementi == null) elementi = arrivi.receive() }
         lavori.forEach { it.cancel() }
-        val t = testo ?: return@coroutineScope null
-        val elementi = runCatching { json.parseToJsonElement(t).jsonObject["elements"]!!.jsonArray }.getOrNull() ?: return@coroutineScope null
-        elementi.map { e ->
+        val trovati = elementi ?: return@coroutineScope null
+        trovati.map { e ->
             val o = e.jsonObject
             val tags = o["tags"]?.jsonObject?.mapValues { it.value.jsonPrimitive.content } ?: emptyMap()
             val geom = o["geometry"]?.jsonArray?.map { g -> listOf(g.jsonObject["lon"]!!.jsonPrimitive.double, g.jsonObject["lat"]!!.jsonPrimitive.double) }
@@ -307,9 +335,23 @@ object Calcolo {
             }
             am == "bank" && marchio != null -> Descrizione(marchio, "la banca $marchio", 2)
             am == "hospital" -> Descrizione(nome ?: "Ospedale", nome?.let { "l'ospedale $it" } ?: "l'ospedale", 2)
-            (am == "school" || am == "university") && nome != null -> Descrizione(nome, nome, 2)
+            (am == "school" || am == "university") && nome != null ->
+                if (nome.length <= 25) Descrizione(nome, nome, 2) else Descrizione("Scuola", if (am == "school") "la scuola" else "l'università", 2)
             (am == "cinema" || am == "theatre") && nome != null -> Descrizione(nome, "il ${if (am == "cinema") "cinema" else "teatro"} $nome", 2)
             am == "post_office" -> Descrizione("Poste", "l'ufficio postale", 2)
+            am == "townhall" -> Descrizione("Municipio", "il municipio", 3)
+            t["historic"] == "castle" -> Descrizione(nome ?: "Castello", nome?.let { "il $it".replace("il Castello", "il castello") } ?: "il castello", 3)
+            t["railway"] == "tram_stop" -> Descrizione(nome?.let { "Tram $it" } ?: "Tram", "la fermata del tram", 2)
+            am == "library" -> Descrizione("Biblioteca", "la biblioteca", 2)
+            am == "police" -> Descrizione(if (t["operator"]?.contains("arabinier") == true) "Carabinieri" else "Polizia",
+                if (t["operator"]?.contains("arabinier") == true) "la caserma dei carabinieri" else "la polizia", 2)
+            am == "fire_station" -> Descrizione("Vigili del fuoco", "la caserma dei vigili del fuoco", 2)
+            am == "marketplace" -> Descrizione("Mercato", "il mercato", 2)
+            am == "fountain" -> Descrizione("Fontana", "la fontana", 2)
+            (am == "cafe" || am == "bar" || am == "pub") && nome != null -> Descrizione(nome, "il bar $nome", 1)
+            am == "restaurant" && nome != null -> Descrizione(nome, "il ristorante $nome", 1)
+            am == "ice_cream" && nome != null -> Descrizione(nome, "la gelateria $nome", 1)
+            t["highway"] == "bus_stop" -> Descrizione("Fermata bus", "la fermata dell'autobus", 1)
             t["shop"] != null && marchio != null -> Descrizione(marchio, marchio, 1)
             else -> null
         }
@@ -317,7 +359,7 @@ object Calcolo {
 
     /**
      * Aggiunge al percorso i nomi delle vie e i riferimenti visibili (e le tue note).
-     * Se OpenStreetMap non risponde, restituisce il percorso com'era.
+     * Se OpenStreetMap non risponde, dà errore (il percorso resta com'era).
      */
     /**
      * Hai sbagliato strada: un percorso nuovo e semplice (poche svolte) dalla tua posizione.
@@ -326,13 +368,14 @@ object Calcolo {
     suspend fun rientra(ctx: Context, qui: List<Double>, rientro: List<Double>?, p: Percorso, sc: Scelte): Percorso =
         withContext(Dispatchers.IO) {
             val g = chiedi(ctx, qui, p.arrivo.punto, 0, sc, via = rientro)
-            prepara(g, Luogo(qui, "La mia posizione"), p.arrivo, "${p.id}-r${System.currentTimeMillis()}")
+            prepara(g, Luogo(qui, "La mia posizione"), p.arrivo, "${p.id}-r${System.currentTimeMillis()}", sc.aPiedi)
         }
 
     suspend fun arricchisci(p: Percorso, note: List<Pair<List<Double>, String>> = emptyList()): Percorso = withContext(Dispatchers.Default) {
         val d = p.dati; val c = d.coordinate
         val prog = progressivo(c)
-        val elementi = chiediOsm(c) ?: return@withContext p
+        // Se OpenStreetMap non risponde: errore, così nessuno salva il percorso senza nomi sopra quello buono.
+        val elementi = chiediOsm(c) ?: throw RuntimeException("OpenStreetMap non risponde")
         val vie = elementi.filter { it.geometria != null && it.tags.containsKey("highway") }
         val rif = elementi.filter { it.punto != null } + note.map { (pt, testo) -> Elemento(mapOf("mmaps_nota" to testo), pt, null, "nota-$testo") }
 
@@ -353,10 +396,12 @@ object Calcolo {
                 val dist = metriTra(s.punto, r.punto!!)
                 if (r.tags["highway"] == "traffic_signals") { if (dist <= 25 && dist < dSem) { semaforo = r.punto; dSem = dist }; continue }
                 if (r.tags["place"] == "square") { val n = r.tags["name"]; if (n != null && dist <= 40 && dist < dPiazza) { piazza = n; dPiazza = dist }; continue }
-                if (dist > 50) continue
+                // Entro 50 metri; se non c'è niente (fuori città succede), fino a 80 metri.
+                if (dist > 80) continue
                 val desc = descrivi(r.tags) ?: continue
                 if (desc.etichetta in usati) continue
-                val v = desc.priorita * 100 - dist
+                if (dist > 50 && desc.priorita < 2) continue
+                val v = desc.priorita * 100 - dist - (if (dist > 50) 250 else 0)
                 if (v > voto) { voto = v; migliore = desc to r.punto }
             }
             val riferimento = migliore?.let { (desc, pt) ->
@@ -375,7 +420,108 @@ object Calcolo {
                 semaforo = semaforo?.let { pt -> buildJsonObject { putJsonArray("punto") { add(pt[0]); add(pt[1]) }; put("d", dSem) } },
             )
         }
-        p.copy(dati = d.copy(svolte = svolte, viaPartenza = nomi.firstOrNull()))
+        val lungo = calcolaLungo(c, prog, svolte, nomi.firstOrNull(), vie, rif, usati)
+        p.copy(dati = d.copy(svolte = svolte, viaPartenza = nomi.firstOrNull(), lungo = lungo))
+    }
+
+    /**
+     * Per i percorsi arrivati dal sito: aggiunge solo gli incroci e i riferimenti lungo i rettilinei.
+     * Le svolte e i loro riferimenti (scelti sul sito, con le tue note) restano come sono.
+     */
+    suspend fun completaLungo(p: Percorso): Percorso = withContext(Dispatchers.Default) {
+        val d = p.dati; val c = d.coordinate
+        val elementi = chiediOsm(c) ?: return@withContext p
+        val vie = elementi.filter { it.geometria != null && it.tags.containsKey("highway") }
+        val rif = elementi.filter { it.punto != null }
+        val usati = d.svolte.mapNotNull { it.riferimento?.etichetta }.toMutableSet()
+        p.copy(dati = d.copy(lungo = calcolaLungo(c, progressivo(c), d.svolte, d.viaPartenza, vie, rif, usati)))
+    }
+
+    /** Le vie che attraversi e i riferimenti che vedi lungo i rettilinei (lontano dalle svolte). */
+    private fun calcolaLungo(
+        c: List<List<Double>>, prog: DoubleArray, svolte: List<Svolta>, viaPartenza: String?,
+        vie: List<Elemento>, rif: List<Elemento>, usati: Set<String>,
+    ): List<Tappa> {
+        if (c.size < 2) return emptyList()
+        val o = c.first()
+        val linea = c.map { inMetri(it, o) }
+        val totale = prog.last()
+        val kmSvolte = svolte.map { it.km }
+        fun vicinoSvolta(km: Double, m: Double) = kmSvolte.any { kotlin.math.abs(it - km) < m }
+        // La via su cui sei a quel punto (quella da non dire come "incrocio").
+        fun viaA(km: Double): String? {
+            var v = viaPartenza
+            for (s in svolte) { if (s.km <= km) v = s.via ?: v else break }
+            return v
+        }
+        fun pulito(n: String) = n.lowercase().trim()
+        val tappe = mutableListOf<Tappa>()
+
+        // 1. Incroci: dove una via con il nome taglia la tua linea.
+        val incroci = mutableListOf<Pair<Double, String>>()
+        for (via in vie) {
+            val nome = via.tags["name"] ?: continue
+            val hw = via.tags["highway"] ?: continue
+            if (hw in setOf("footway", "path", "cycleway", "steps", "service", "track", "corridor", "platform")) continue
+            val g = via.geometria!!.map { inMetri(it, o) }
+            for (j in 1 until g.size) {
+                val a = g[j - 1]; val b = g[j]
+                val minX = minOf(a[0], b[0]) - 1; val maxX = maxOf(a[0], b[0]) + 1
+                val minY = minOf(a[1], b[1]) - 1; val maxY = maxOf(a[1], b[1]) + 1
+                for (i in 1 until linea.size) {
+                    val p = linea[i - 1]; val q = linea[i]
+                    if (maxOf(p[0], q[0]) < minX || minOf(p[0], q[0]) > maxX || maxOf(p[1], q[1]) < minY || minOf(p[1], q[1]) > maxY) continue
+                    val t = taglio(p, q, a, b) ?: continue
+                    incroci += (prog[i - 1] + t * (prog[i] - prog[i - 1])) to nome
+                }
+            }
+        }
+        for ((km, nome) in incroci.sortedBy { it.first }) {
+            if (km < 25 || km > totale - 25 || vicinoSvolta(km, 30.0)) continue
+            val qui = viaA(km)
+            if (qui != null && pulito(qui) == pulito(nome)) continue
+            if (tappe.any { it.tipo == "incrocio" && pulito(it.testo) == pulito(nome) && km - it.km < 250 }) continue
+            tappe += Tappa(km, "incrocio", Frasi.scritta(nome))
+        }
+
+        // 2. Riferimenti lungo la strada (non quelli già usati alle svolte).
+        val visti = usati.toMutableSet()
+        val candidati = rif.mapNotNull { r ->
+            val desc = descrivi(r.tags) ?: return@mapNotNull null
+            if (desc.etichetta in visti) return@mapNotNull null
+            val pt = inMetri(r.punto!!, o)
+            var migliore = Double.MAX_VALUE; var km = 0.0; var lato = "destra"
+            for (i in 1 until linea.size) {
+                val p = linea[i - 1]; val q = linea[i]
+                val dx = q[0] - p[0]; val dy = q[1] - p[1]; val l2 = dx * dx + dy * dy
+                val t = if (l2 == 0.0) 0.0 else (((pt[0] - p[0]) * dx + (pt[1] - p[1]) * dy) / l2).coerceIn(0.0, 1.0)
+                val d = hypot(p[0] + t * dx - pt[0], p[1] + t * dy - pt[1])
+                if (d < migliore) {
+                    migliore = d; km = prog[i - 1] + t * (prog[i] - prog[i - 1])
+                    lato = if (dx * (pt[1] - p[1]) - dy * (pt[0] - p[0]) > 0) "sinistra" else "destra"
+                }
+            }
+            if (migliore > 40 || km < 30 || km > totale - 30 || vicinoSvolta(km, 40.0)) return@mapNotNull null
+            Triple(desc, km, lato)
+        }.sortedWith(compareByDescending<Triple<Descrizione, Double, String>> { it.first.priorita }.thenBy { it.second })
+        for ((desc, km, lato) in candidati) {
+            if (desc.etichetta in visti) continue
+            // Al massimo un riferimento ogni 60 metri: teniamo il più visibile.
+            if (tappe.any { it.tipo == "riferimento" && kotlin.math.abs(it.km - km) < 60 }) continue
+            visti += desc.etichetta
+            tappe += Tappa(km, "riferimento", desc.frase, lato, desc.priorita)
+        }
+        return tappe.sortedBy { it.km }
+    }
+
+    /** Dove il segmento p-q taglia il segmento a-b: la posizione lungo p-q (0..1), oppure null. */
+    private fun taglio(p: List<Double>, q: List<Double>, a: List<Double>, b: List<Double>): Double? {
+        val rx = q[0] - p[0]; val ry = q[1] - p[1]; val sx = b[0] - a[0]; val sy = b[1] - a[1]
+        val den = rx * sy - ry * sx
+        if (kotlin.math.abs(den) < 1e-9) return null
+        val t = ((a[0] - p[0]) * sy - (a[1] - p[1]) * sx) / den
+        val u = ((a[0] - p[0]) * ry - (a[1] - p[1]) * rx) / den
+        return if (t in 0.0..1.0 && u in 0.0..1.0) t else null
     }
 
     @Suppress("unused") private fun JsonObject.s(k: String) = this[k]?.jsonPrimitive?.contentOrNull
