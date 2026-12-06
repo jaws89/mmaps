@@ -56,12 +56,16 @@ const Svolte = (() => {
       const [indice, codice, uscita, , angolo] = v;
       if (IGNORA.includes(codice)) continue;
       const rotonda = ROTONDA.includes(codice);
+      // BRouter a volte dice "leggermente" anche quando la curva è ampia: guardiamo l'angolo vero.
+      const ampia = ([3, 6].includes(codice) && Math.abs(angolo) >= 40) || ([8, 9].includes(codice) && Math.abs(angolo) >= 55);
       let testo;
       if (rotonda) {
         const n = ORDINALI[uscita - 1] || `numero ${uscita}`;
-        testo = `alla rotonda prendi la ${n} uscita`;
+        // Uscita 0: BRouter non sa il numero. Diciamo solo di passare la rotonda.
+        testo = uscita < 1 ? "alla rotonda segui la linea arancione" : `alla rotonda prendi la ${n} uscita`;
       } else {
-        testo = TESTI[codice] || (angolo < 0 ? "gira a sinistra" : "gira a destra");
+        testo = ampia ? (angolo < 0 ? "gira a sinistra" : "gira a destra")
+          : TESTI[codice] || (angolo < 0 ? "gira a sinistra" : "gira a destra");
       }
       const i = Math.min(indice, coord.length - 1);
       const dopo = progressivo[i] - ultimoPunto;
@@ -73,7 +77,7 @@ const Svolte = (() => {
         dopo,
         angolo: rotonda ? null : Number(angolo) || 0,
         rotonda,
-        leggera: LEGGERE.includes(codice),
+        leggera: LEGGERE.includes(codice) && !ampia,
       });
     }
     let n = 0;

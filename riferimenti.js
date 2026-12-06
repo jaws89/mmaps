@@ -95,6 +95,7 @@ const Riferimenti = (() => {
       return { etichetta: nome || "Ospedale", frase: nome ? `l'ospedale ${nome}` : "l'ospedale", priorita: MEDIA };
     }
     if ((t.amenity === "school" || t.amenity === "university") && nome) {
+      if (nome.length > 25) return { etichetta: "Scuola", frase: t.amenity === "school" ? "la scuola" : "l'università", priorita: MEDIA };
       return { etichetta: nome, frase: nome, priorita: MEDIA };
     }
     if ((t.amenity === "cinema" || t.amenity === "theatre") && nome) {
@@ -103,6 +104,21 @@ const Riferimenti = (() => {
     if (t.amenity === "post_office") {
       return { etichetta: "Poste", frase: "l'ufficio postale", priorita: MEDIA };
     }
+    if (t.amenity === "townhall") return { etichetta: "Municipio", frase: "il municipio", priorita: ALTA };
+    if (t.historic === "castle") return { etichetta: nome || "Castello", frase: "il castello", priorita: ALTA };
+    if (t.railway === "tram_stop") return { etichetta: nome ? `Tram ${nome}` : "Tram", frase: "la fermata del tram", priorita: MEDIA };
+    if (t.amenity === "library") return { etichetta: "Biblioteca", frase: "la biblioteca", priorita: MEDIA };
+    if (t.amenity === "police") {
+      const cc = /arabinier/.test(t.operator || "");
+      return { etichetta: cc ? "Carabinieri" : "Polizia", frase: cc ? "la caserma dei carabinieri" : "la polizia", priorita: MEDIA };
+    }
+    if (t.amenity === "fire_station") return { etichetta: "Vigili del fuoco", frase: "la caserma dei vigili del fuoco", priorita: MEDIA };
+    if (t.amenity === "marketplace") return { etichetta: "Mercato", frase: "il mercato", priorita: MEDIA };
+    if (t.amenity === "fountain") return { etichetta: "Fontana", frase: "la fontana", priorita: MEDIA };
+    if (["cafe", "bar", "pub"].includes(t.amenity) && nome) return { etichetta: nome, frase: `il bar ${nome}`, priorita: BASSA };
+    if (t.amenity === "restaurant" && nome) return { etichetta: nome, frase: `il ristorante ${nome}`, priorita: BASSA };
+    if (t.amenity === "ice_cream" && nome) return { etichetta: nome, frase: `la gelateria ${nome}`, priorita: BASSA };
+    if (t.highway === "bus_stop") return { etichetta: "Fermata bus", frase: "la fermata dell'autobus", priorita: BASSA };
     if (t.shop && marchio) {
       return { etichetta: marchio, frase: marchio, priorita: BASSA };
     }
@@ -144,11 +160,13 @@ const Riferimenti = (() => {
           if (d <= 40 && t.name && d < dPiazza) { piazza = t.name; dPiazza = d; }
           continue;
         }
-        if (d > 50) continue;
+        // Entro 50 metri; se non c'è niente (fuori città succede), fino a 80 metri.
+        if (d > 80) continue;
         const desc = descrivi(t);
         if (!desc || usati.has(desc.etichetta)) continue;
+        if (d > 50 && desc.priorita < MEDIA) continue;
         // Prima la priorità, poi la vicinanza alla svolta.
-        const v = desc.priorita * 100 - d;
+        const v = desc.priorita * 100 - d - (d > 50 ? 250 : 0);
         if (v > voto) { voto = v; migliore = { ...desc, punto: r.punto, id: r.id, distanza: d }; }
       }
       if (migliore) {
