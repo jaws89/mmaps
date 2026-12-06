@@ -273,13 +273,15 @@ private fun PannelloGuida(p: Percorso, nav: Navigatore) {
         Text("Torna sulla strada arancione.", style = MaterialTheme.typography.bodyLarge)
         return
     }
+    // Il percorso che il navigatore sta seguendo adesso (può essere cambiato se hai preso un'altra strada).
+    val attuale by nav.percorsoAttuale.collectAsState()
     val i = stato.prossima
-    if (i == null) {
+    val s = i?.let { attuale.dati.svolte.getOrNull(it) }
+    if (i == null || s == null) {
         Text("Quasi arrivato.", style = MaterialTheme.typography.headlineMedium)
         return
     }
-    val s = p.dati.svolte[i]
-    val viaPrima = if (i == 0) p.dati.viaPartenza else p.dati.svolte.subList(0, i).lastOrNull { it.via != null }?.via
+    val viaPrima = if (i == 0) attuale.dati.viaPartenza else attuale.dati.svolte.subList(0, i).lastOrNull { it.via != null }?.via
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Freccia(s.angolo, s.rotonda, Modifier.size(96.dp))
         Text(Frasi.metri(stato.distanzaSvolta ?: 0.0).replace(" metri", " m").replace(" chilometri", " km"),
