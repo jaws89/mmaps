@@ -26,15 +26,44 @@ object Frasi {
         ctx.getSharedPreferences("mmaps", 0).edit().putStringSet("nomi_salvati", nomi.toSet()).apply()
     }
 
-    /** La frase dell'arrivo, detta con gioia. Indirizzo salvato: dice il suo nome. Altrimenti: "a destinazione". */
-    fun fraseArrivo(nome: String?): String {
+    /**
+     * La frase dell'arrivo, detta con gioia e cambiata ogni volta.
+     * Indirizzo salvato: dice il suo nome. Altrimenti: "a destinazione".
+     * Per lo stesso percorso, nello stesso giorno, la frase resta uguale (così l'audio preparato prima va bene).
+     */
+    fun fraseArrivo(nome: String?, seme: Int = 0): String {
         val n = nome?.trim().orEmpty()
         val salvato = n.isNotEmpty() && nomiSalvati.any { it.trim().equals(n, ignoreCase = true) }
-        return when {
-            salvato && n.equals("casa", ignoreCase = true) -> "Evviva! Finalmente sei a casa! Sei arrivato sano e salvo."
-            salvato -> "Evviva! Sei arrivato: ${maiuscola(n)}! Sano e salvo."
-            else -> "Perfetto! Sei arrivato a destinazione. Ottimo lavoro!"
+        val x = maiuscola(n)
+        val scelte = when {
+            salvato && n.equals("casa", ignoreCase = true) -> listOf(
+                "Evviva! Finalmente sei a casa! Sei arrivato sano e salvo.",
+                "Eccoti a casa! Bel giro. Adesso goditi un po' di riposo.",
+                "Ce l'hai fatta! Sei a casa, sano e salvo.",
+                "Bentornato a casa! Anche oggi è andata alla grande.",
+                "Casa dolce casa! Sei arrivato. Bravo!",
+                "Ed eccoci a casa! Tutto liscio, come previsto.",
+                "Finalmente a casa! Te lo sei proprio meritato.",
+            )
+            salvato -> listOf(
+                "Evviva! Sei arrivato: $x! Sano e salvo.",
+                "Eccoti qui: $x! Ce l'hai fatta.",
+                "Perfetto, sei arrivato: $x! Bel lavoro.",
+                "Missione compiuta! Sei arrivato: $x.",
+                "Ci siamo! $x. Tutto è andato liscio.",
+                "Ed eccoci: $x! Sei arrivato sano e salvo.",
+            )
+            else -> listOf(
+                "Perfetto! Sei arrivato a destinazione. Ottimo lavoro!",
+                "Ce l'hai fatta! Sei arrivato, sano e salvo.",
+                "Eccoci qua! Sei arrivato a destinazione.",
+                "Missione compiuta! Sei arrivato.",
+                "Bravissimo! Sei arrivato, e senza perderti.",
+                "Ci siamo! Sei proprio arrivato. Bel giro!",
+                "Evviva! Destinazione raggiunta. Sei stato bravo.",
+            )
         }
+        return scelte[Math.floorMod(seme, scelte.size)]
     }
 
     // Distanze degli avvisi in bici (CLAUDE.md): circa 300 m e 50 m prima della svolta.
@@ -161,7 +190,7 @@ object Frasi {
         // L'ultimo tratto, fino all'arrivo.
         rettilineo("tratto-fine", d.svolte.lastOrNull()?.km ?: 0.0, totale - 30, viaPrima, ultimo = true)
 
-        lista += Annuncio("arrivo", maxOf(0.0, totale - 30), fraseArrivo(p.arrivo.nome))
+        lista += Annuncio("arrivo", maxOf(0.0, totale - 30), fraseArrivo(p.arrivo.nome, p.id.hashCode() + java.time.LocalDate.now().toEpochDay().toInt()))
         return lista.sortedBy { it.km }
     }
 }
