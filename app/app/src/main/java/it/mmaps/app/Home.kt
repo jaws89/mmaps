@@ -217,12 +217,22 @@ fun SchermataHome(apri: (String) -> Unit) {
         if (posizione != null) runCatching { Mappa.mostraPosizione(ctx, m, s, segui = false) }
     }
 
+    // Colori della schermata principale (versione "3B", scelta da Francesco il 7/12/2026):
+    // sfondo bianco sporco molto chiaro, Da e A ognuno nel suo riquadro grigio chiaro, linee grigie sottili.
+    val notte = androidx.compose.foundation.isSystemInDarkTheme()
+    val sfondoHome = if (notte) MaterialTheme.colorScheme.background else Color(0xFFFCFCFA)
+    val riquadro = if (notte) Color(0xFF1C1F24) else Color(0xFFF0F0EB)
+    val linea = if (notte) Color(0xFF3A3F47) else Color(0xFFC9CBC5)
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().background(sfondoHome).verticalScroll(rememberScrollState())
             .padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val bordo = Modifier.padding(horizontal = 16.dp)
+        // Un riquadro grigio: tiene insieme un campo (Da o A) e le sue scritte piccole.
+        val inRiquadro = bordo.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(riquadro).padding(12.dp)
+        val dentro = Modifier
+        @Composable fun Linea() = HorizontalDivider(bordo, thickness = 1.5.dp, color = linea)
 
         // Il nome dell'app, in alto
         Column(bordo) {
@@ -230,15 +240,16 @@ fun SchermataHome(apri: (String) -> Unit) {
             Text("Meno svolte. Una strada più facile da ricordare.", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
         }
 
-        // 1. Da e A
+        fun daPreferito(p: Preferito) = LuogoTrovato(p.punto, p.nome, p.indirizzo ?: "Preferito", p.nome)
+        // 1. Da e A, ognuno nel suo riquadro
+        Column(inRiquadro, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CampoRicerca(
             // Vuoto = parto da dove sono: si vede subito la via presa dal GPS.
             titolo = "Da", valore = daTesto, segnaposto = nomeGps ?: "La mia posizione", segnapostoForte = true,
             icona = R.drawable.gps, sotto = if (daTesto.isEmpty()) "La mia posizione, dal GPS" else null,
-            cambia = { scrivi(it) }, attivo = { if (campo != "da") viaScelta = null; campo = "da" }, modifier = bordo,
+            cambia = { scrivi(it) }, attivo = { if (campo != "da") viaScelta = null; campo = "da" }, modifier = dentro,
         )
-        if (campo == "da") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, bordo, ::scegli) { p -> togliPreferito(p) }
-        fun daPreferito(p: Preferito) = LuogoTrovato(p.punto, p.nome, p.indirizzo ?: "Preferito", p.nome)
+        if (campo == "da") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, dentro, ::scegli) { p -> togliPreferito(p) }
         ZonaPreferiti(
             preferiti, senzaPunto = "Non trovo la tua posizione. Prima scrivi da dove parti.",
             // Campo vuoto = la mia posizione: si può salvare anche quella (per esempio "Casa").
@@ -247,20 +258,23 @@ fun SchermataHome(apri: (String) -> Unit) {
                     ?: (posizione ?: Ricerca.posizioneAttuale(ctx))?.let { it to Ricerca.nomeDelPunto(it) }
             },
             usa = { p -> daLuogo = daPreferito(p); daTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
-            cambiati = { preferiti = it }, modifier = bordo,
+            cambiati = { preferiti = it }, modifier = dentro,
             miaPosizione = { daLuogo = null; daTesto = ""; campo = null; focus.clearFocus(); calcola() },
         )
+        }
+        Column(inRiquadro, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CampoRicerca(
             titolo = "A", valore = aTesto, segnaposto = "Dove vai?",
-            cambia = { scrivi(it) }, attivo = { if (campo != "a") viaScelta = null; campo = "a" }, modifier = bordo,
+            cambia = { scrivi(it) }, attivo = { if (campo != "a") viaScelta = null; campo = "a" }, modifier = dentro,
         )
-        if (campo == "a") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, bordo, ::scegli) { p -> togliPreferito(p) }
+        if (campo == "a") Tendina(suggerimenti, viaScelta != null, if (testoAttivo.isBlank()) (if (preferitiErrore) "Non riesco a leggere i tuoi indirizzi salvati. Controlla internet." else "Nessun indirizzo salvato. Per salvarne uno tocca \"+ Salva questo indirizzo\".") else null, dentro, ::scegli) { p -> togliPreferito(p) }
         ZonaPreferiti(
             preferiti, senzaPunto = "Prima scegli dove vai: scrivi la via nel campo \"A\".",
             daSalvare = { aLuogo?.let { it.punto to indirizzoDi(it) } },
             usa = { p -> aLuogo = daPreferito(p); aTesto = p.nome; campo = null; focus.clearFocus(); calcola() },
-            cambiati = { preferiti = it }, modifier = bordo,
+            cambiati = { preferiti = it }, modifier = dentro,
         )
+        }
         // Le scelte del percorso, come sul sito. Cambiarle ricalcola i percorsi.
         // "Parti": sempre in vista. Fa partire subito il navigatore sul percorso scelto.
         PulsanteParti(bordo) {
@@ -308,6 +322,7 @@ fun SchermataHome(apri: (String) -> Unit) {
         // 3. Percorsi recenti (dal sito)
         // Le mie note: punti miei sulla mappa ("Agenzia tal dei tali"), usati come riferimenti.
         var mappaNote by remember { mutableStateOf(false) }
+        Linea()
         PulsanteSecondario("Le mie note", bordo.fillMaxWidth()) { mappaNote = true }
         if (mappaNote) androidx.compose.ui.window.Dialog(
             onDismissRequest = { mappaNote = false },
@@ -316,11 +331,12 @@ fun SchermataHome(apri: (String) -> Unit) {
             SchermataNote(posizione) { mappaNote = false; ambito.launch { runCatching { note = Database.note().map { it.punto to it.testo } } } }
         }
 
-        TendinaRecenti(recenti, apri, bordo.padding(top = 8.dp)) { recenti = it }
+        Linea()
+        TendinaRecenti(recenti, apri, bordo) { recenti = it }
 
         // 4. In fondo, piccolo: le impostazioni (voce, profilo, esci). In bici non si toccano per sbaglio.
         var impostazioni by remember { mutableStateOf(false) }
-        Spacer(Modifier.height(24.dp))
+        Linea()
         Text("Impostazioni", bordo.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
             .clickable { impostazioni = true }.padding(vertical = 12.dp),
             style = MaterialTheme.typography.bodyLarge, color = GrigioScuro)
