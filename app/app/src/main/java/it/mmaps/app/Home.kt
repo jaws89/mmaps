@@ -58,6 +58,8 @@ object Aggiornamenti {
     val percorso = MutableStateFlow<Percorso?>(null)
     /** Continua anche se cambi schermata. */
     val ambito = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** Il percorso per cui hai appena toccato "Parti": parte subito. Dai Percorsi recenti invece si apre fermo. */
+    var partiSubito: String? = null
 }
 
 private fun tempoScritto(secondi: Int): String {
@@ -134,10 +136,7 @@ fun SchermataHome(apri: (String) -> Unit) {
     LaunchedEffect(Unit) { runCatching { note = Database.note().map { it.punto to it.testo } } }
     LaunchedEffect(Unit) {
         Notifiche.registraTelefono()
-        recenti = runCatching { Database.percorsiRecenti() }.getOrElse {
-            Archivio.locali(ctx).filter { !it.id.startsWith("telefono-") }
-                .map { PercorsoBreve(it.id, it.nome, it.creato, it.svolte, it.lunghezza) }
-        }
+        recenti = caricaRecenti(ctx)
     }
 
     // Suggerimenti mentre scrivi (con una piccola pausa, per non chiedere a ogni lettera).
@@ -273,6 +272,7 @@ fun SchermataHome(apri: (String) -> Unit) {
             // Si parte subito: se nomi e riferimenti non sono ancora arrivati, arrivano mentre pedali.
             val p = arricchiti[scelta] ?: alt.percorso
             Archivio.salva(ctx, p)
+            Aggiornamenti.partiSubito = p.id
             apri(p.id)
         }
         messaggio?.let { Text(it, bordo, style = MaterialTheme.typography.bodyLarge) }
@@ -316,25 +316,7 @@ fun SchermataHome(apri: (String) -> Unit) {
             SchermataNote(posizione) { mappaNote = false; ambito.launch { runCatching { note = Database.note().map { it.punto to it.testo } } } }
         }
 
-        Text("Percorsi recenti", bordo.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge)
-        val elenco = recenti
-        when {
-            elenco == null -> Text("Cerco i percorsi…", bordo, style = MaterialTheme.typography.bodyLarge)
-            elenco.isEmpty() -> Text("Nessun percorso dal sito.", bordo, style = MaterialTheme.typography.bodyLarge)
-            else -> LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(elenco, key = { it.id }) { p ->
-                    Column(
-                        Modifier.width(200.dp).clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(2.dp, MaterialTheme.colorScheme.onBackground, RoundedCornerShape(16.dp))
-                            .clickable { apri(p.id) }.padding(16.dp),
-                    ) {
-                        Text(p.nome, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                        Text("${p.svolte} svolte, ${kmScritti(p.lunghezza)}", style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
-                    }
-                }
-            }
-        }
+        TendinaRecenti(recenti, apri, bordo.padding(top = 8.dp)) { recenti = it }
 
         // 4. In fondo, piccolo: le impostazioni (voce, profilo, esci). In bici non si toccano per sbaglio.
         var impostazioni by remember { mutableStateOf(false) }
@@ -683,4 +665,101 @@ fun Modifier.mostraTastiera(): Modifier = composed {
                 }
             }
         }
+}
+
+/**
+ * I percorsi recenti: quelli mandati dal sito (database) più quelli calcolati sul telefono e fatti partire con "Parti".
+ * Dal più nuovo, al massimo 10. Senza internet: quelli già sul telefono.
+ */
+private suspend fun caricaRecenti(ctx: android.content.Context): List<PercorsoBreve> {
+    val locali = Archivio.locali(ctx)
+    fun breve(p: Percorso) = PercorsoBreve(p.id, p.nome, p.creato, p.svolte, p.lunghezza)
+    val dalSito = runCatching { Database.percorsiRecenti() }.getOrNull()
+    val tutti = if (dalSito != null) dalSito + locali.filter { it.id.startsWith("telefono-") }.map(::breve)
+                else locali.map(::breve)
+    return tutti.distinctBy { it.id }.sortedByDescending { istante(it.creato) }.take(10)
+}
+
+private fun istante(creato: String): java.time.Instant =
+    runCatching { java.time.OffsetDateTime.parse(creato).toInstant() }.getOrDefault(java.time.Instant.EPOCH)
+
+/** "Oggi, 18:40", "Ieri, 9:15" oppure "6 dic". */
+private fun quando(creato: String): String {
+    val zona = java.time.ZoneId.systemDefault()
+    val t = istante(creato).atZone(zona)
+    val oggi = java.time.LocalDate.now(zona)
+    val ora = "${t.hour}:${"%02d".format(t.minute)}"
+    return when (t.toLocalDate()) {
+        oggi -> "Oggi, $ora"
+        oggi.minusDays(1) -> "Ieri, $ora"
+        else -> t.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ITALIAN))
+    }
+}
+
+/**
+ * "Percorsi recenti": un riquadro che si apre verso il basso, senza lasciare la schermata.
+ * Tocchi un percorso: si apre. Tocchi il cestino: chiede conferma, poi lo elimina (dal telefono e dal sito).
+ */
+@Composable
+private fun TendinaRecenti(
+    recenti: List<PercorsoBreve>?, apri: (String) -> Unit, modifier: Modifier, cambiati: (List<PercorsoBreve>) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val ambito = rememberCoroutineScope()
+    var aperta by remember { mutableStateOf(false) }
+    var chiedo by remember { mutableStateOf<String?>(null) }
+    var avviso by remember { mutableStateOf<String?>(null) }
+    // Il tasto indietro del telefono chiude la tendina, senza uscire dall'app.
+    androidx.activity.compose.BackHandler(enabled = aperta) { aperta = false; chiedo = null }
+    val nero = MaterialTheme.colorScheme.onBackground
+    val forma = RoundedCornerShape(16.dp)
+    Column(modifier.fillMaxWidth().clip(forma).border(2.dp, nero, forma).background(MaterialTheme.colorScheme.surface)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .clickable { aperta = !aperta; chiedo = null; avviso = null }.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Percorsi recenti", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text(if (aperta) "\u25B4" else "\u25BE", style = MaterialTheme.typography.titleLarge)
+        }
+        if (aperta) {
+            when {
+                recenti == null -> Text("Cerco i percorsi…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+                recenti.isEmpty() -> Text("Nessun percorso recente.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+                else -> recenti.forEach { p ->
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(GrigioChiaro))
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable { apri(p.id) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                            Text(p.nome, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                            Text("${quando(p.creato)} · ${p.svolte} ${if (p.svolte == 1) "svolta" else "svolte"}, ${kmScritti(p.lunghezza)}",
+                                style = MaterialTheme.typography.bodyMedium, color = GrigioScuro)
+                        }
+                        Box(Modifier.size(56.dp).clickable { chiedo = p.id; avviso = null }, contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.cestino),
+                                contentDescription = "Elimina ${p.nome}", tint = GrigioScuro, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    if (chiedo == p.id) Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("Eliminare?", style = MaterialTheme.typography.bodyLarge)
+                        PulsantePrincipale("Elimina", Modifier.weight(1f)) {
+                            ambito.launch {
+                                val dalSito = !p.id.startsWith("telefono-")
+                                val ok = !dalSito || runCatching { Database.eliminaPercorso(p.id) }.isSuccess
+                                if (ok) {
+                                    Archivio.cancella(ctx, p.id)
+                                    chiedo = null
+                                    cambiati(recenti.filter { it.id != p.id })
+                                } else avviso = "Per eliminarlo serve internet."
+                            }
+                        }
+                        PulsanteSecondario("No") { chiedo = null }
+                    }
+                }
+            }
+            avviso?.let { Text(it, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
+        }
+    }
 }

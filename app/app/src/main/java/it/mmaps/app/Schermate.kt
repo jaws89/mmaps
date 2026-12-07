@@ -149,8 +149,9 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     // Hai toccato "Vai" nella schermata principale: la navigazione comincia subito.
     LaunchedEffect(percorso) {
         val p = percorso ?: return@LaunchedEffect
-        if (navigatore == null && id.startsWith("telefono-") &&
+        if (navigatore == null && Aggiornamenti.partiSubito == id &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            Aggiornamenti.partiSubito = null
             navigatore = Navigatore(ctx, p).also { it.parti() }
         }
     }

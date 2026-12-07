@@ -64,6 +64,11 @@ object Database {
             limit(10)
         }.decodeList()
 
+    /** Elimina un percorso dal database: sparisce anche dal sito. */
+    suspend fun eliminaPercorso(id: String) {
+        client.from("percorsi").delete { filter { eq("id", id) } }
+    }
+
     /** Un percorso completo, con la linea, le svolte e i riferimenti. */
     suspend fun percorso(id: String): Percorso =
         client.from("percorsi").select {
