@@ -9,10 +9,10 @@ import java.io.File
 object Archivio {
     private fun cartella(ctx: Context) = File(ctx.filesDir, "percorsi").apply { mkdirs() }
     private fun cartella(ctx: Context, id: String) = File(cartella(ctx), id)
-    // Il nome del file contiene anche un "riassunto" del testo: se la frase cambia
+    // Il nome del file contiene la versione della voce (v2: più lenta, con pause) e un "riassunto" del testo: se la frase cambia
     // (per esempio arrivano i nomi delle vie), si prepara un audio nuovo.
     private fun fileAudio(ctx: Context, id: String, voce: String, chiave: String, testo: String) =
-        File(cartella(ctx, id), "audio/$voce/$chiave-${Integer.toHexString(testo.hashCode())}.pcm")
+        File(cartella(ctx, id), "audio/$voce/$chiave-v2-${Integer.toHexString(testo.hashCode())}.pcm")
 
     /** Salva sul telefono un percorso calcolato dall'app (o aggiornato con nomi e riferimenti). */
     fun salva(ctx: Context, p: Percorso) {
@@ -59,7 +59,7 @@ object Archivio {
         val annunci = Frasi.annunci(p)
         annunci.forEachIndexed { i, a ->
             avanzamento("Preparo la voce: frase ${i + 1} di ${annunci.size}", (i + 1f) / annunci.size)
-            Voce.prepara(ctx, a.testo, audio(ctx, p, a))
+            Voce.prepara(ctx, a.testo, audio(ctx, p, a), calma = a.calma)
         }
     }
 

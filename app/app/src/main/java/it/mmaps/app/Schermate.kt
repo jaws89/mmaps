@@ -282,9 +282,14 @@ private fun PannelloGuida(p: Percorso, nav: Navigatore) {
         return
     }
     val viaPrima = if (i == 0) attuale.dati.viaPartenza else attuale.dati.svolte.subList(0, i).lastOrNull { it.via != null }?.via
+    // La distanza scende a scatti di 10 metri e non torna indietro per i piccoli salti del GPS:
+    // così, guardandola, senti che ti stai avvicinando.
+    var mostrata by remember(attuale.id, i) { mutableDoubleStateOf(Double.MAX_VALUE) }
+    val adesso = (Math.round((stato.distanzaSvolta ?: 0.0) / 10) * 10).toDouble()
+    if (adesso < mostrata || adesso > mostrata + 30) mostrata = adesso
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Freccia(s.angolo, s.rotonda, Modifier.size(96.dp))
-        Text(Frasi.metri(stato.distanzaSvolta ?: 0.0).replace(" metri", " m").replace(" chilometri", " km"),
+        Text(Frasi.metri(mostrata).replace(" metri", " m").replace(" chilometri", " km"),
             style = MaterialTheme.typography.displayLarge)
     }
     Text(Frasi.azione(s, viaPrima).replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.headlineMedium)

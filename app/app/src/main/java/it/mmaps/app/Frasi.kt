@@ -11,6 +11,7 @@ data class Annuncio(
     val km: Double,
     val testo: String,
     val svolta: Int? = null, // a quale svolta si riferisce (per lo schermo)
+    val calma: Boolean = false, // detta più piano, con pause lunghe (all'arrivo)
 )
 
 object Frasi {
@@ -37,33 +38,38 @@ object Frasi {
         val x = maiuscola(n)
         val scelte = when {
             salvato && n.equals("casa", ignoreCase = true) -> listOf(
-                "Evviva! Finalmente sei a casa! Sei arrivato sano e salvo.",
-                "Eccoti a casa! Bel giro. Adesso goditi un po' di riposo.",
-                "Ce l'hai fatta! Sei a casa, sano e salvo.",
-                "Bentornato a casa! Anche oggi è andata alla grande.",
-                "Casa dolce casa! Sei arrivato. Bravo!",
-                "Ed eccoci a casa! Tutto liscio, come previsto.",
-                "Finalmente a casa! Te lo sei proprio meritato.",
+                "Perfetto. Sei arrivato a casa. Sano e salvo. Adesso puoi riposarti.",
+                "Evviva! Eccoti a casa. È andato tutto bene. Bravo.",
+                "Ce l'hai fatta. Sei a casa. Tranquillo, sei arrivato sano e salvo.",
+                "Bentornato a casa. Bel giro, davvero. Adesso goditi un po' di riposo.",
+                "Ed eccoci. Casa dolce casa. Anche oggi è andata alla grande.",
+                "Finalmente a casa. Tutto liscio, come previsto. Te lo sei meritato.",
             )
             salvato -> listOf(
-                "Evviva! Sei arrivato: $x! Sano e salvo.",
-                "Eccoti qui: $x! Ce l'hai fatta.",
-                "Perfetto, sei arrivato: $x! Bel lavoro.",
-                "Missione compiuta! Sei arrivato: $x.",
-                "Ci siamo! $x. Tutto è andato liscio.",
-                "Ed eccoci: $x! Sei arrivato sano e salvo.",
+                "Perfetto. Sei arrivato: $x. Sano e salvo. Bel lavoro.",
+                "Evviva! Eccoti qui: $x. È andato tutto bene.",
+                "Ce l'hai fatta. Sei arrivato: $x. Tranquillo, tutto liscio.",
+                "Ci siamo. $x. Sei arrivato sano e salvo. Bravo.",
+                "Ed eccoci: $x. Missione compiuta. Bel giro.",
             )
             else -> listOf(
-                "Perfetto! Sei arrivato a destinazione. Ottimo lavoro!",
-                "Ce l'hai fatta! Sei arrivato, sano e salvo.",
-                "Eccoci qua! Sei arrivato a destinazione.",
-                "Missione compiuta! Sei arrivato.",
-                "Bravissimo! Sei arrivato, e senza perderti.",
-                "Ci siamo! Sei proprio arrivato. Bel giro!",
-                "Evviva! Destinazione raggiunta. Sei stato bravo.",
+                "Perfetto. Sei arrivato a destinazione. Sano e salvo. Ottimo lavoro.",
+                "Ce l'hai fatta. Sei arrivato. È andato tutto bene.",
+                "Eccoci qua. Destinazione raggiunta. Tranquillo, sei arrivato.",
+                "Evviva! Sei arrivato. E senza perderti. Bravo.",
+                "Ci siamo. Sei proprio arrivato. Bel giro, davvero.",
+                "Missione compiuta. Sei arrivato a destinazione. Sano e salvo.",
             )
         }
         return scelte[Math.floorMod(seme, scelte.size)]
+    }
+
+    /** All'arrivo, dopo una pausa: quanta strada hai fatto e in quanto tempo. */
+    fun conti(aPiedi: Boolean, metriFatti: Double, minuti: Int): String {
+        val strada = if (metriFatti < 1000) "${maxOf(10, (Math.round(metriFatti / 10) * 10).toInt())} metri"
+            else "${String.format(java.util.Locale.ITALIAN, "%.1f", metriFatti / 1000).removeSuffix(",0")} chilometri"
+        val tempo = if (minuti == 1) "un minuto" else "$minuti minuti"
+        return "${if (aPiedi) "Hai camminato" else "Hai pedalato"} per $strada. Ci hai messo $tempo."
     }
 
     // Distanze degli avvisi in bici (CLAUDE.md): circa 300 m e 50 m prima della svolta.
@@ -125,19 +131,26 @@ object Frasi {
         val tappe = d.lungo ?: emptyList()
 
         /** Le frasi lungo un rettilineo, tra "da" e "a" (metri dall'inizio). */
-        fun rettilineo(chiave: String, da: Double, a: Double, via: String?, ultimo: Boolean = false) {
-            val dentro = tappe.filter { it.km > da && it.km < a }
+        fun rettilineo(chiave: String, da: Double, a: Double, via: String?, ultimo: Boolean = false,
+                       spalle: String? = null, fondo: String? = null) {
+            val dentro = tappe.filter { it.km > da && it.km < a && (it.tipo == "incrocio" || it.tipo == "riferimento") }
             // Appena inizia il tratto: quanto è lungo e che vie attraversi.
             val lungo = a - da
             val incroci = dentro.filter { it.tipo == "incrocio" }.map { it.testo }.distinct()
-            if (lungo > (if (piedi) 120.0 else 400.0)) {
+            val dritto = lungo > (if (piedi) 120.0 else 400.0)
+            if (dritto) {
                 val frase = buildString {
-                    append("Ora vai dritto per ${metri(lungo)}")
-                    if (via != null && da > 0) append(" su ${scritta(via)}")
+                    // Quello che hai appena passato, per capire che sei sulla strada giusta.
+                    spalle?.let { append("Bene. ${maiuscola(it)} ora è alle tue spalle. ") }
+                    append("Adesso sempre dritto, per ${metri(lungo)}")
+                    if (via != null && da > 0) append(", su ${scritta(via)}")
                     append(".")
-                    if (incroci.isNotEmpty()) append(" Attraverserai ${elenco(incroci.take(3))}.")
+                    if (incroci.isNotEmpty()) append(" Incontrerai ${elenco(incroci.take(3))}.")
+                    fondo?.let { append(" In fondo trovi una strada grande: $it.") }
                 }
                 lista += Annuncio("$chiave-dritto", da + (if (da > 0) 20.0 else 0.0), frase)
+            } else if (spalle != null && lungo > lontano + margine + (if (piedi) 30.0 else 80.0)) {
+                lista += Annuncio("$chiave-spalle", da + (if (piedi) 15.0 else 30.0), "Bene. ${maiuscola(spalle)} ora è alle tue spalle.")
             }
             // Durante il tratto: ogni via da attraversare (a piedi) e i riferimenti da vedere.
             var ultima = da + (if (piedi) 20.0 else 40.0)
@@ -148,7 +161,7 @@ object Frasi {
                 if (quando < ultima || quando > limite) continue
                 val frase = when {
                     t.tipo == "incrocio" && piedi -> "Attraversa ${t.testo}. Poi sempre dritto."
-                    t.tipo == "incrocio" -> "Superi ${t.testo}. Sempre dritto."
+                    t.tipo == "incrocio" -> "Passi ${t.testo}. Continua dritto."
                     !piedi && t.priorita < 2 -> continue
                     else -> "Sei sulla strada giusta: tra poco vedrai ${t.testo}" + (t.lato?.let { " sulla $it" } ?: "") + "."
                 }
@@ -158,24 +171,33 @@ object Frasi {
         }
 
         // Partenza
-        val inizio = if (d.viaPartenza != null) "Parti da ${scritta(d.viaPartenza)}." else "Si parte."
+        val inizio = if (d.viaPartenza != null) "Si parte da ${scritta(d.viaPartenza)}. Buon viaggio!" else "Si parte. Buon viaggio!"
         lista += Annuncio("inizio", 0.0, inizio)
 
         d.svolte.forEachIndexed { i, s ->
             val viaTratto = viaPrima
             val azione = azione(s, viaPrima)
             if (s.via != null) viaPrima = s.via
-            val luogo = luogo(s)
+            // L'incrocio grande (3 vie o più) e la strada grande in cui entri: li calcola il telefono (tappe).
+            val grandeIncrocio = tappe.any { it.tipo == "nodo" && kotlin.math.abs(it.km - s.km) < 1 }
+            val luogo = when {
+                !grandeIncrocio -> luogo(s)
+                s.semaforo != null -> luogo(s).map { if (it == "al semaforo") "al semaforo del grande incrocio" else it }
+                else -> luogo(s) + "al grande incrocio"
+            }
             val rif = riferimento(s)
             val inizioTratto = if (i == 0) 0.0 else d.svolte[i - 1].km
-            rettilineo("tratto-$i", inizioTratto, s.km, viaTratto)
+            rettilineo("tratto-$i", inizioTratto, s.km, viaTratto,
+                spalle = d.svolte.getOrNull(i - 1)?.riferimento?.frase,
+                fondo = tappe.firstOrNull { it.tipo == "grande" && kotlin.math.abs(it.km - s.km) < 1 }?.testo)
 
             // Avviso lontano: solo se il tratto è abbastanza lungo.
+            // Due frasi brevi, con una pausa: prima dove sei, poi cosa fare.
             if (s.km - inizioTratto > lontano + margine) {
-                val pezzi = mutableListOf("Tra ${metri(lontano)}")
-                pezzi += luogo
-                rif?.let { pezzi += "dove c'è $it" }
-                lista += Annuncio("svolta-$i-lontano", s.km - lontano, "${pezzi.joinToString(", ")}, $azione.", i)
+                val dove = (luogo + listOfNotNull(rif?.let { "c'è $it" })).joinToString(", ")
+                val frase = if (dove.isEmpty()) "Tra ${metri(lontano)}, $azione."
+                    else "Tra ${metri(lontano)}, $dove. Lì $azione."
+                lista += Annuncio("svolta-$i-lontano", s.km - lontano, frase, i)
             }
             // Avviso vicino: "Ora gira a sinistra in corso Venezia."
             val vicino = buildString {
@@ -188,9 +210,10 @@ object Frasi {
             lista += Annuncio("svolta-$i-vicino", maxOf(inizioTratto, s.km - vicinoM), vicino, i)
         }
         // L'ultimo tratto, fino all'arrivo.
-        rettilineo("tratto-fine", d.svolte.lastOrNull()?.km ?: 0.0, totale - 30, viaPrima, ultimo = true)
+        rettilineo("tratto-fine", d.svolte.lastOrNull()?.km ?: 0.0, totale - 30, viaPrima, ultimo = true,
+            spalle = d.svolte.lastOrNull()?.riferimento?.frase)
 
-        lista += Annuncio("arrivo", maxOf(0.0, totale - 30), fraseArrivo(p.arrivo.nome, p.id.hashCode() + java.time.LocalDate.now().toEpochDay().toInt()))
+        lista += Annuncio("arrivo", maxOf(0.0, totale - 30), fraseArrivo(p.arrivo.nome, p.id.hashCode() + java.time.LocalDate.now().toEpochDay().toInt()), calma = true)
         return lista.sortedBy { it.km }
     }
 }

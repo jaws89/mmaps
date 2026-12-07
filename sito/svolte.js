@@ -41,6 +41,33 @@ const Svolte = (() => {
     return `${(m / 1000).toFixed(1).replace(".", ",")} km`;
   }
 
+  // Una curva (per esempio una curva a U) fatta di tante svolte vicine dalla stessa parte
+  // diventa una sola indicazione, così la voce non dice "gira a destra" ogni 10 metri.
+  // Stessa regola dell'app (Calcolo.kt, unisciCurve).
+  function unisciCurve(lista) {
+    const gruppi = [];
+    for (const s of lista) {
+      const g = gruppi[gruppi.length - 1];
+      const a = s.angolo;
+      const stessaParte = g && a && !s.rotonda &&
+        g.every((x) => !x.rotonda && x.angolo && Math.sign(x.angolo) === Math.sign(a));
+      if (g && stessaParte && s.km - g[g.length - 1].km <= 40 && s.km - g[0].km <= 150) g.push(s);
+      else gruppi.push([s]);
+    }
+    return gruppi.map((g) => {
+      if (g.length === 1) return g[0];
+      const totale = g.reduce((t, x) => t + (x.angolo || 0), 0);
+      const lato = totale < 0 ? "sinistra" : "destra";
+      const ampio = Math.abs(totale);
+      return {
+        ...g[0],
+        testo: ampio >= 150 ? `segui la curva a U verso ${lato}` : `segui la curva verso ${lato}`,
+        angolo: Math.max(-180, Math.min(180, totale)),
+        leggera: ampio < 40,
+      };
+    });
+  }
+
   // Restituisce { svolte: [...], contate, leggere }
   function prepara(percorso) {
     const coord = percorso.coordinate;
@@ -80,6 +107,13 @@ const Svolte = (() => {
         leggera: LEGGERE.includes(codice) && !ampia,
       });
     }
+    // Curve fatte di tante svolte vicine dalla stessa parte: una sola indicazione.
+    const unite = unisciCurve(svolte);
+    svolte.length = 0;
+    svolte.push(...unite);
+    let prima = 0;
+    svolte.forEach((s) => { s.dopo = s.km - prima; prima = s.km; });
+    ultimoPunto = svolte.length ? svolte[svolte.length - 1].km : 0;
     let n = 0;
     svolte.forEach((s) => { if (!s.leggera) s.numero = ++n; });
     const finale = progressivo[progressivo.length - 1] - ultimoPunto;

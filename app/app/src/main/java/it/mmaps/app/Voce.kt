@@ -112,12 +112,30 @@ object Voce {
     }
 
     /** Prepara una frase e la salva come file audio (se non c'è già). */
-    suspend fun prepara(ctx: Context, testo: String, file: File, voce: String = scelta(ctx)) =
+    /**
+     * La voce scandisce: un po' più lenta del normale e con una pausa tra una frase e l'altra.
+     * calma = true (all'arrivo): ancora più piano e con pause più lunghe, per rassicurare.
+     */
+    suspend fun prepara(ctx: Context, testo: String, file: File, voce: String = scelta(ctx), calma: Boolean = false) =
         withContext(Dispatchers.Default) {
             if (file.exists() && file.length() > 44) return@withContext
             lucchetto.withLock {
-                val audio = motore(ctx, voce).generate(text = testo, sid = 0, speed = 1.0f)
-                scriviAudio(file, audio.samples, audio.sampleRate)
+                val m = motore(ctx, voce)
+                val velocita = if (calma) 0.85f else 0.92f
+                val pausa = if (calma) 0.75 else 0.4 // secondi tra una frase e l'altra
+                val frasi = testo.split(Regex("(?<=[.!?])\\s+")).filter { it.isNotBlank() }
+                var frequenza = 22050
+                val pezzi = mutableListOf<FloatArray>()
+                for ((i, f) in frasi.withIndex()) {
+                    val audio = m.generate(text = f, sid = 0, speed = velocita)
+                    frequenza = audio.sampleRate
+                    if (i > 0) pezzi += FloatArray((pausa * frequenza).toInt())
+                    pezzi += audio.samples
+                }
+                val tutto = FloatArray(pezzi.sumOf { it.size })
+                var k = 0
+                for (pz in pezzi) { pz.copyInto(tutto, k); k += pz.size }
+                scriviAudio(file, tutto, frequenza)
             }
         }
 

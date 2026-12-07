@@ -62,13 +62,14 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
     @SuppressLint("MissingPermission")
     fun parti() {
         _stato.value = StatoNavigazione(attivo = true)
+        partenza = System.currentTimeMillis()
         // La voce legge le frasi una alla volta, in ordine.
         // Se una frase non è ancora pronta, la prepara al momento (1-3 secondi sul Samsung A12).
         lettore = ambito.launch {
             for (a in coda) runCatching {
                 android.util.Log.i("MMaps", "voce: ${a.testo}")
                 val f = Archivio.audio(ctx, p, a)
-                if (!f.exists()) Voce.prepara(ctx, a.testo, f)
+                if (!f.exists()) Voce.prepara(ctx, a.testo, f, calma = a.calma)
                 Voce.suona(ctx, f)
             }
         }
@@ -84,7 +85,7 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
             for (a in lista) {
                 if (a.chiave in detti) continue
                 val f = Archivio.audio(ctx, p, a)
-                if (!f.exists()) runCatching { Voce.prepara(ctx, a.testo, f) }
+                if (!f.exists()) runCatching { Voce.prepara(ctx, a.testo, f, calma = a.calma) }
             }
         }
     }
@@ -113,13 +114,20 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
     /** L'ultima posizione GPS: la mappa la usa per spostare la freccia. */
     val posizione = MutableStateFlow<Location?>(null)
 
+    // Per dirti all'arrivo quanta strada hai fatto e in quanto tempo.
+    private var partenza = 0L
+    private var strada = 0.0
+    private var ultimaPos: Location? = null
+
     private fun aggiorna(pos: Location) {
-        posizione.value = pos
-        if (_stato.value.arrivato) return
-        if (pos.accuracy > 40) return // GPS ancora impreciso: aspettiamo
+        if (_stato.value.arrivato || pos.accuracy > 40) { posizione.value = pos; return } // GPS ancora impreciso: aspettiamo
+        ultimaPos?.let { val d = it.distanceTo(pos); if (d > 3) { strada += d; ultimaPos = pos } } ?: run { ultimaPos = pos }
         val qui = listOf(pos.longitude, pos.latitude)
         val (fatti, distanza) = proietta(qui)
         val fuori = distanza > 50
+        // Vicino al percorso (entro 25 metri): la freccia sta sulla linea arancione e punta lungo la strada.
+        // Più lontano: la posizione vera, così vedi che sei fuori strada.
+        posizione.value = if (distanza <= AGGANCIO) agganciata(pos, fatti) else pos
 
         // Prossima svolta
         val prossima = p.dati.svolte.indexOfFirst { it.km > fatti - 10 }.takeIf { it >= 0 }
@@ -147,6 +155,13 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         val totale = progressivo.lastOrNull() ?: 0.0
         if (totale > 0 && fatti >= totale - 25) {
             annunci.firstOrNull { it.chiave == "arrivo" && it.chiave !in detti }?.let { detti += it.chiave; coda.trySend(it) }
+            // Poi, con calma: quanta strada e quanto tempo. Si prepara adesso, mentre la voce dice la prima frase.
+            val minuti = maxOf(1, Math.round((System.currentTimeMillis() - partenza) / 60000.0).toInt())
+            val conti = Annuncio("arrivo-conti", fatti, Frasi.conti(aPiedi, strada, minuti), calma = true)
+            ambito.launch {
+                runCatching { Voce.prepara(ctx, conti.testo, Archivio.audio(ctx, p, conti), calma = true) }
+                coda.trySend(conti)
+            }
             lm.removeUpdates(ascolta)
             preparatore?.cancel()
             _stato.value = _stato.value.copy(arrivato = true, prossima = null)
@@ -169,7 +184,7 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         if (ricalcolando || System.currentTimeMillis() - ultimoRicalcolo < 20_000) return
         ricalcolando = true
         ultimoRicalcolo = System.currentTimeMillis()
-        if (!avvisatoFuori) { avvisatoFuori = true; diFrase("ricalcolo", "Hai cambiato strada. Ne cerco una semplice.") }
+        if (!avvisatoFuori) { avvisatoFuori = true; diFrase("ricalcolo", "Hai cambiato strada. Non preoccuparti: ne cerco subito una semplice.") }
         ambito.launch {
             // Punto di rientro: circa 400 metri più avanti sulla strada memorizzata (se non sei quasi arrivato).
             val j = progressivo.indexOfFirst { it >= ultimiFatti + 400 }
@@ -177,7 +192,7 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
             val nuovo = runCatching { Calcolo.rientra(ctx, qui, rientro, p, Scelte.carica(ctx)) }.getOrNull()
             if (nuovo != null) {
                 cambiaPercorso(nuovo)
-                diFrase("nuova-strada", "Ecco la strada nuova. Segui la linea arancione.")
+                diFrase("nuova-strada", "Ecco fatto. Ho trovato la strada. Segui la linea arancione.")
                 // Nomi delle vie e riferimenti per la strada nuova, in sottofondo.
                 runCatching { Calcolo.arricchisci(nuovo) }.getOrNull()?.let { aggiorna(it) }
             }
@@ -203,7 +218,7 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
     // Frase non preparata prima (rara): la prepariamo al volo.
     private fun diFrase(chiave: String, testo: String) {
         ambito.launch {
-            val f = java.io.File(ctx.cacheDir, "frase-$chiave-${Voce.chiave(ctx)}.pcm")
+            val f = java.io.File(ctx.cacheDir, "frase-$chiave-v2-${Voce.chiave(ctx)}.pcm")
             runCatching { Voce.prepara(ctx, testo, f); Voce.suona(ctx, f) }
         }
     }
@@ -228,8 +243,24 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         return fatti to migliore
     }
 
+    /** La posizione spostata sul percorso, a "fatti" metri dall'inizio, con la direzione della strada. */
+    private fun agganciata(pos: Location, fatti: Double): Location {
+        val i = ultimoSegmento.coerceIn(0, coord.size - 2)
+        val a = coord[i]; val b = coord[i + 1]
+        val lungo = progressivo[i + 1] - progressivo[i]
+        val t = if (lungo > 0) ((fatti - progressivo[i]) / lungo).coerceIn(0.0, 1.0) else 0.0
+        val mLon = M_LAT * cos(Math.toRadians(a[1]))
+        val direzione = Math.toDegrees(kotlin.math.atan2((b[0] - a[0]) * mLon, (b[1] - a[1]) * M_LAT))
+        return Location(pos).apply {
+            longitude = a[0] + t * (b[0] - a[0])
+            latitude = a[1] + t * (b[1] - a[1])
+            bearing = ((direzione + 360) % 360).toFloat()
+        }
+    }
+
     companion object {
         private const val M_LAT = 111320.0
+        private const val AGGANCIO = 25.0
 
         fun progressivi(c: List<List<Double>>) = DoubleArray(c.size).also { arr ->
             for (i in 1 until c.size) arr[i] = arr[i - 1] + metriTra(c[i - 1], c[i])

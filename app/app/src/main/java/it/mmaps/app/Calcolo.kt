@@ -116,11 +116,37 @@ object Calcolo {
         for (i in 1 until c.size) p[i] = p[i - 1] + metriTra(c[i - 1], c[i])
     }
 
+    /**
+     * Una curva (per esempio una curva a U) fatta di tante svolte vicine dalla stessa parte
+     * diventa una sola indicazione, così la voce non dice "gira a destra" ogni 10 metri.
+     * Stessa regola del sito (svolte.js, unisciCurve).
+     */
+    fun unisciCurve(lista: List<Svolta>): List<Svolta> {
+        val gruppi = mutableListOf<MutableList<Svolta>>()
+        for (s in lista) {
+            val g = gruppi.lastOrNull()
+            val a = s.angolo
+            val stessaParte = g != null && a != null && a != 0.0 && !s.rotonda &&
+                g.all { !it.rotonda && it.angolo != null && kotlin.math.sign(it.angolo) == kotlin.math.sign(a) }
+            if (g != null && stessaParte && s.km - g.last().km <= 40 && s.km - g.first().km <= 150) g += s
+            else gruppi += mutableListOf(s)
+        }
+        return gruppi.map { g ->
+            if (g.size == 1) return@map g[0]
+            val totale = g.sumOf { it.angolo ?: 0.0 }
+            val lato = if (totale < 0) "sinistra" else "destra"
+            val ampio = kotlin.math.abs(totale)
+            g[0].copy(
+                testo = if (ampio >= 150) "segui la curva a U verso $lato" else "segui la curva verso $lato",
+                angolo = totale.coerceIn(-180.0, 180.0),
+                leggera = ampio < 40,
+            )
+        }
+    }
+
     private fun prepara(g: Grezzo, da: Luogo, a: Luogo, id: String, aPiedi: Boolean): Percorso {
         val prog = progressivo(g.coordinate)
-        val svolte = mutableListOf<Svolta>()
-        var ultimo = 0.0
-        var numero = 0
+        val grezze = mutableListOf<Svolta>()
         for (v in g.indicazioni) {
             val h = v.jsonArray
             val codice = h[1].jsonPrimitive.int
@@ -138,12 +164,16 @@ object Calcolo {
             } else if (ampia) { if (angolo < 0) "gira a sinistra" else "gira a destra" }
             else TESTI[codice] ?: if (angolo < 0) "gira a sinistra" else "gira a destra"
             val leggera = codice in LEGGERE && !ampia
-            svolte += Svolta(
-                punto = g.coordinate[i], km = prog[i], testo = testo, dopo = prog[i] - ultimo,
+            grezze += Svolta(
+                punto = g.coordinate[i], km = prog[i], testo = testo, dopo = 0.0,
                 angolo = if (rotonda) null else angolo, rotonda = rotonda, leggera = leggera,
-                numero = if (leggera) null else ++numero,
             )
-            ultimo = prog[i]
+        }
+        // Curve fatte di tante svolte vicine dalla stessa parte: una sola indicazione.
+        var ultimo = 0.0
+        var numero = 0
+        val svolte = unisciCurve(grezze).map { s ->
+            s.copy(dopo = s.km - ultimo, numero = if (s.leggera) null else ++numero).also { ultimo = s.km }
         }
         val totale = prog.lastOrNull() ?: 0.0
         return Percorso(
@@ -510,6 +540,33 @@ object Calcolo {
             if (tappe.any { it.tipo == "riferimento" && kotlin.math.abs(it.km - km) < 60 }) continue
             visti += desc.etichetta
             tappe += Tappa(km, "riferimento", desc.frase, lato, desc.priorita)
+        }
+        // 3. Alle svolte: l'incrocio grande (3 vie con nome diverso o più) e la strada grande in cui entri.
+        val grandi = setOf("trunk", "primary", "secondary")
+        for (s in svolte) {
+            val sp = inMetri(s.punto, o)
+            val vicine = mutableSetOf<String>()
+            var grande: String? = null
+            for (via in vie) {
+                val nome = via.tags["name"] ?: continue
+                val hw = via.tags["highway"] ?: continue
+                if (hw in setOf("footway", "path", "cycleway", "steps", "service", "track", "corridor", "platform")) continue
+                val g = via.geometria!!.map { inMetri(it, o) }
+                var dist = Double.MAX_VALUE
+                for (j in 1 until g.size) {
+                    val a = g[j - 1]; val b = g[j]
+                    val dx = b[0] - a[0]; val dy = b[1] - a[1]; val l2 = dx * dx + dy * dy
+                    val t = if (l2 == 0.0) 0.0 else (((sp[0] - a[0]) * dx + (sp[1] - a[1]) * dy) / l2).coerceIn(0.0, 1.0)
+                    dist = minOf(dist, hypot(a[0] + t * dx - sp[0], a[1] + t * dy - sp[1]))
+                }
+                if (dist > 20) continue
+                vicine += pulito(nome)
+                if (hw.removeSuffix("_link") in grandi && s.via != null && pulito(s.via) == pulito(nome)) grande = nome
+            }
+            if (vicine.size >= 3) tappe += Tappa(s.km, "nodo", "grande incrocio")
+            // Solo se è davvero una strada nuova (non quella su cui sei già).
+            val prima = viaA(s.km - 1)
+            if (grande != null && (prima == null || pulito(prima) != pulito(grande))) tappe += Tappa(s.km, "grande", Frasi.scritta(grande))
         }
         return tappe.sortedBy { it.km }
     }
