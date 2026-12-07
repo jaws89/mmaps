@@ -76,6 +76,9 @@ object Frasi {
     const val LONTANO = 300.0
     const val VICINO = 50.0
 
+    // Le cose da dire lungo un rettilineo (le altre tappe servono alle svolte).
+    private val TIPI_LUNGO = setOf("incrocio", "riferimento", "costeggia", "attraversa")
+
     private val TIPI_DI_VIA = setOf(
         "via", "viale", "corso", "piazza", "piazzale", "piazzetta", "largo", "vicolo",
         "strada", "galleria", "ponte", "alzaia", "ripa", "bastioni", "passaggio",
@@ -130,10 +133,16 @@ object Frasi {
         val totale = d.lunghezza.takeIf { it > 0 } ?: p.lunghezza.toDouble()
         val tappe = d.lungo ?: emptyList()
 
+        val costeggiDetti = mutableSetOf<Tappa>()
+
         /** Le frasi lungo un rettilineo, tra "da" e "a" (metri dall'inizio). */
         fun rettilineo(chiave: String, da: Double, a: Double, via: String?, ultimo: Boolean = false,
                        spalle: String? = null, fondo: String? = null) {
-            val dentro = tappe.filter { it.km > da && it.km < a && (it.tipo == "incrocio" || it.tipo == "riferimento") }
+            // Un tratto lungo l'acqua (o un parco) che è cominciato prima della svolta vale anche qui, se non l'abbiamo già detto.
+            val dentro = tappe.filter {
+                it.tipo in TIPI_LUNGO && it.km < a &&
+                    (it.km > da || (it.tipo == "costeggia" && (it.fine ?: it.km) > da + 60 && it !in costeggiDetti))
+            }
             // Appena inizia il tratto: quanto è lungo e che vie attraversi.
             val lungo = a - da
             val incroci = dentro.filter { it.tipo == "incrocio" }.map { it.testo }.distinct()
@@ -152,21 +161,55 @@ object Frasi {
             } else if (spalle != null && lungo > lontano + margine + (if (piedi) 30.0 else 80.0)) {
                 lista += Annuncio("$chiave-spalle", da + (if (piedi) 15.0 else 30.0), "Bene. ${maiuscola(spalle)} ora è alle tue spalle.")
             }
-            // Durante il tratto: ogni via da attraversare (a piedi) e i riferimenti da vedere.
-            var ultima = da + (if (piedi) 20.0 else 40.0)
+            // Durante il tratto: acqua, parchi, ferrovia, vie da attraversare e riferimenti da vedere.
+            // Prima si scelgono le cose più importanti (l'acqua, i luoghi che non cambiano), poi le altre,
+            // lasciando sempre un po' di spazio tra una frase e l'altra.
+            val primoMomento = da + (if (piedi) 20.0 else 40.0)
             // Prima della svolta lasciamo spazio ai suoi avvisi; nell'ultimo tratto si arriva fino all'arrivo.
             val limite = if (ultimo) a else a - lontano - margine / 2
-            for ((n, t) in dentro.withIndex()) {
-                val quando = t.km - (if (t.tipo == "incrocio") (if (piedi) 25.0 else 80.0) else (if (piedi) 35.0 else 120.0))
-                if (quando < ultima || quando > limite) continue
+            class Candidato(val n: Int, val t: Tappa, val presto: Double, val tardi: Double, val peso: Int)
+            val candidati = dentro.withIndex().mapNotNull { (n, t) ->
+                if (!piedi && t.tipo == "riferimento" && t.priorita < 2) return@mapNotNull null
+                val presto = when (t.tipo) {
+                    "costeggia" -> maxOf(t.km, da) + 10
+                    "incrocio", "attraversa" -> t.km - (if (piedi) 25.0 else 80.0)
+                    else -> t.km - (if (piedi) 35.0 else 120.0)
+                }
+                // Se serve, una frase può slittare un po' più tardi (sempre prima di arrivarci).
+                val tardi = when (t.tipo) {
+                    "costeggia" -> minOf(presto + 100, t.fine ?: (presto + 100))
+                    "attraversa" -> t.km - 10
+                    "incrocio" -> t.km - (if (piedi) 10.0 else 40.0)
+                    else -> t.km - (if (piedi) 15.0 else 50.0)
+                }
+                val peso = when (t.tipo) { "costeggia", "attraversa" -> 5; "incrocio" -> if (piedi) 3 else 2; else -> t.priorita }
+                Candidato(n, t, presto, tardi, peso)
+            }
+            val scelti = mutableListOf<Pair<Double, Candidato>>()
+            for (c in candidati.sortedWith(compareByDescending<Candidato> { it.peso }.thenBy { it.t.km })) {
+                // La stessa cosa (per esempio "la fermata del tram") una volta sola per tratto.
+                if (scelti.any { it.second.t.testo == c.t.testo }) continue
+                var q = maxOf(c.presto, primoMomento)
+                val fine = minOf(maxOf(c.tardi, c.presto), limite)
+                while (q <= fine) {
+                    val vicino = scelti.firstOrNull { kotlin.math.abs(it.first - q) < spazio } ?: break
+                    q = vicino.first + spazio
+                }
+                if (q <= fine) scelti += q to c
+            }
+            for ((quando, c) in scelti) {
+                val t = c.t
                 val frase = when {
+                    t.tipo == "costeggia" && (t.testo.startsWith("il parco") || t.testo.startsWith("il giardino") || t.testo.startsWith("i giardini")) ->
+                        "Sulla ${t.lato} hai ${t.testo}."
+                    t.tipo == "costeggia" -> "Ora costeggi ${t.testo}, sulla ${t.lato}."
+                    t.tipo == "attraversa" -> "Attraversi ${t.testo}, sul ponte."
                     t.tipo == "incrocio" && piedi -> "Attraversa ${t.testo}. Poi sempre dritto."
                     t.tipo == "incrocio" -> "Passi ${t.testo}. Continua dritto."
-                    !piedi && t.priorita < 2 -> continue
                     else -> "Sei sulla strada giusta: tra poco vedrai ${t.testo}" + (t.lato?.let { " sulla $it" } ?: "") + "."
                 }
-                lista += Annuncio("$chiave-lungo-$n", quando, frase)
-                ultima = quando + spazio
+                lista += Annuncio("$chiave-lungo-${c.n}", quando, frase)
+                if (t.tipo == "costeggia") costeggiDetti += t
             }
         }
 

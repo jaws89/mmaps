@@ -15,8 +15,8 @@ android {
         applicationId = "it.mmaps.app"
         minSdk = 26          // Android 8 o più nuovo (il Samsung A12 ha Android 11-13)
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.9.5"
+        versionCode = 17
+        versionName = "0.9.6"
         // Solo 32 bit: è quello che usa il Samsung A12 (SM-A125F) e funziona anche sui telefoni a 64 bit.
         // Per provare sul telefono finto del Mac (solo 64 bit): ./gradlew assembleRelease -Pabi=arm64-v8a
         ndk { abiFilters += listOf((project.findProperty("abi") as String?) ?: "armeabi-v7a") }

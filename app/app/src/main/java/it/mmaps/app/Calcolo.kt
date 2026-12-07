@@ -263,7 +263,9 @@ object Calcolo {
             """node(around:20,$l)[highway=traffic_signals];""",
             """nwr(around:40,$l)[place=square];""",
         ).joinToString("")
-        val domanda = "[out:json][timeout:30];way(around:25,$l)[highway][name]->.vie;.vie out tags geom;($cerca)->.rif;.rif out tags center;"
+        // Acqua (Navigli, fiumi, canali), parchi e ferrovia: per dire "costeggi il Naviglio, sulla sinistra".
+        val lineari = """way(around:40,$l)[waterway~"^(canal|river)$"][name];way(around:40,$l)[leisure=park][name];way(around:40,$l)[railway=rail];"""
+        val domanda = "[out:json][timeout:30];way(around:25,$l)[highway][name]->.vie;.vie out tags geom;($lineari)->.lin;.lin out tags geom;($cerca)->.rif;.rif out tags center;"
         val corpo = "data=" + Ricerca.codifica(domanda)
         // Ogni server risponde con i dati, oppure null (pieno, errore, pagina non valida).
         val arrivi = Channel<JsonArray?>(OVERPASS.size)
@@ -332,7 +334,11 @@ object Calcolo {
 
     private class Descrizione(val etichetta: String, val frase: String, val priorita: Int, val personale: Boolean = false)
 
-    /** Dai dati di OpenStreetMap a etichetta, frase e priorità (le regole del CLAUDE.md). */
+    /**
+     * Dai dati di OpenStreetMap a etichetta, frase e priorità (le regole del CLAUDE.md).
+     * Priorità 4: luoghi che non cambiano mai (monumenti, chiese, metro, stazioni, castello).
+     * 3: grandi e ben visibili (supermercati, distributori, farmacie, ospedali). 2: medi. 1: negozi e bar.
+     */
     private fun descrivi(t: Map<String, String>): Descrizione? {
         t["mmaps_nota"]?.let { return Descrizione(it, it, 10, true) }
         val marchio = espandi(t["brand"] ?: t["name"]); val nome = espandi(t["name"])
@@ -346,31 +352,31 @@ object Calcolo {
             am == "fast_food" && marchio != null -> Descrizione(marchio, marchio, if (Regex("mcdonald|burger king|kfc", RegexOption.IGNORE_CASE).containsMatchIn(marchio)) 3 else 1)
             am == "pharmacy" -> Descrizione("Farmacia", "la farmacia", 3)
             t["railway"] == "subway_entrance" || t["station"] == "subway" ->
-                Descrizione(nome?.let { "M $it" } ?: "Metro", nome?.let { "la metro $it" } ?: "l'ingresso della metro", 3)
-            t["railway"] == "station" -> Descrizione(nome ?: "Stazione", nome?.let { "la stazione $it" } ?: "la stazione", 3)
+                Descrizione(nome?.let { "M $it" } ?: "Metro", nome?.let { "la metro $it" } ?: "l'ingresso della metro", 4)
+            t["railway"] == "station" -> Descrizione(nome ?: "Stazione", nome?.let { "la stazione $it" } ?: "la stazione", 4)
             t["railway"] == "level_crossing" -> Descrizione("Passaggio a livello", "il passaggio a livello", 3)
             t["historic"] != null || t["tourism"] == "artwork" -> {
                 val statua = t["artwork_type"] == "statue" || t["memorial"] == "statue" || t["historic"] == "statue"
                 val primo = nome?.substringBefore(" ")?.lowercase()
                 when {
                     nome != null && primo in setOf("monumento", "statua", "busto", "lapide", "fontana") ->
-                        Descrizione(nome, "${if (primo in setOf("statua", "lapide", "fontana")) "la" else "il"} $primo${nome.drop(primo!!.length)}", 3)
-                    nome != null -> Descrizione(nome, if (statua) "la statua di $nome" else "il monumento $nome", 3)
+                        Descrizione(nome, "${if (primo in setOf("statua", "lapide", "fontana")) "la" else "il"} $primo${nome.drop(primo!!.length)}", 4)
+                    nome != null -> Descrizione(nome, if (statua) "la statua di $nome" else "il monumento $nome", 4)
                     else -> Descrizione(if (statua) "Statua" else "Monumento", if (statua) "una statua" else "un monumento", if (statua) 3 else 2)
                 }
             }
-            am == "place_of_worship" -> if (nome == null) Descrizione("Chiesa", "una chiesa", 3) else {
+            am == "place_of_worship" -> if (nome == null) Descrizione("Chiesa", "una chiesa", 4) else {
                 val primo = nome.substringBefore(" ").lowercase()
-                Descrizione(nome, if (primo in setOf("chiesa", "basilica", "parrocchia", "cappella")) "la $primo${nome.drop(primo.length)}" else nome, 3)
+                Descrizione(nome, if (primo in setOf("chiesa", "basilica", "parrocchia", "cappella")) "la $primo${nome.drop(primo.length)}" else nome, 4)
             }
             am == "bank" && marchio != null -> Descrizione(marchio, "la banca $marchio", 2)
-            am == "hospital" -> Descrizione(nome ?: "Ospedale", nome?.let { "l'ospedale $it" } ?: "l'ospedale", 2)
+            am == "hospital" -> Descrizione(nome ?: "Ospedale", nome?.let { "l'ospedale $it" } ?: "l'ospedale", 3)
             (am == "school" || am == "university") && nome != null ->
                 if (nome.length <= 25) Descrizione(nome, nome, 2) else Descrizione("Scuola", if (am == "school") "la scuola" else "l'università", 2)
             (am == "cinema" || am == "theatre") && nome != null -> Descrizione(nome, "il ${if (am == "cinema") "cinema" else "teatro"} $nome", 2)
             am == "post_office" -> Descrizione("Poste", "l'ufficio postale", 2)
-            am == "townhall" -> Descrizione("Municipio", "il municipio", 3)
-            t["historic"] == "castle" -> Descrizione(nome ?: "Castello", nome?.let { "il $it".replace("il Castello", "il castello") } ?: "il castello", 3)
+            am == "townhall" -> Descrizione("Municipio", "il municipio", 4)
+            t["historic"] == "castle" -> Descrizione(nome ?: "Castello", nome?.let { "il $it".replace("il Castello", "il castello") } ?: "il castello", 4)
             t["railway"] == "tram_stop" -> Descrizione(nome?.let { "Tram $it" } ?: "Tram", "la fermata del tram", 2)
             am == "library" -> Descrizione("Biblioteca", "la biblioteca", 2)
             am == "police" -> Descrizione(if (t["operator"]?.contains("arabinier") == true) "Carabinieri" else "Polizia",
@@ -407,6 +413,7 @@ object Calcolo {
         // Se OpenStreetMap non risponde: errore, così nessuno salva il percorso senza nomi sopra quello buono.
         val elementi = chiediOsm(c) ?: throw RuntimeException("OpenStreetMap non risponde")
         val vie = elementi.filter { it.geometria != null && it.tags.containsKey("highway") }
+        val lin = elementi.filter { it.geometria != null && !it.tags.containsKey("highway") }
         val rif = elementi.filter { it.punto != null } + note.map { (pt, testo) -> Elemento(mapOf("mmaps_nota" to testo), pt, null, "nota-$testo") }
 
         // Nomi delle vie: partenza e un punto circa 25 m dopo ogni svolta.
@@ -450,7 +457,7 @@ object Calcolo {
                 semaforo = semaforo?.let { pt -> buildJsonObject { putJsonArray("punto") { add(pt[0]); add(pt[1]) }; put("d", dSem) } },
             )
         }
-        val lungo = calcolaLungo(c, prog, svolte, nomi.firstOrNull(), vie, rif, usati)
+        val lungo = calcolaLungo(c, prog, svolte, nomi.firstOrNull(), vie, rif, usati, lin)
         p.copy(dati = d.copy(svolte = svolte, viaPartenza = nomi.firstOrNull(), lungo = lungo))
     }
 
@@ -462,15 +469,16 @@ object Calcolo {
         val d = p.dati; val c = d.coordinate
         val elementi = chiediOsm(c) ?: return@withContext p
         val vie = elementi.filter { it.geometria != null && it.tags.containsKey("highway") }
+        val lin = elementi.filter { it.geometria != null && !it.tags.containsKey("highway") }
         val rif = elementi.filter { it.punto != null }
         val usati = d.svolte.mapNotNull { it.riferimento?.etichetta }.toMutableSet()
-        p.copy(dati = d.copy(lungo = calcolaLungo(c, progressivo(c), d.svolte, d.viaPartenza, vie, rif, usati)))
+        p.copy(dati = d.copy(lungo = calcolaLungo(c, progressivo(c), d.svolte, d.viaPartenza, vie, rif, usati, lin)))
     }
 
     /** Le vie che attraversi e i riferimenti che vedi lungo i rettilinei (lontano dalle svolte). */
     private fun calcolaLungo(
         c: List<List<Double>>, prog: DoubleArray, svolte: List<Svolta>, viaPartenza: String?,
-        vie: List<Elemento>, rif: List<Elemento>, usati: Set<String>,
+        vie: List<Elemento>, rif: List<Elemento>, usati: Set<String>, lineari: List<Elemento> = emptyList(),
     ): List<Tappa> {
         if (c.size < 2) return emptyList()
         val o = c.first()
@@ -568,7 +576,70 @@ object Calcolo {
             val prima = viaA(s.km - 1)
             if (grande != null && (prima == null || pulito(prima) != pulito(grande))) tappe += Tappa(s.km, "grande", Frasi.scritta(grande))
         }
+
+        // 4. Acqua, parchi e ferrovia: quello che costeggi per un bel pezzo, e l'acqua che attraversi (sul ponte).
+        for ((testo, gruppo) in lineari.groupBy { nomeLineare(it.tags) }) {
+            if (testo == null) continue
+            val acqua = gruppo.first().tags.containsKey("waterway")
+            val parco = gruppo.first().tags["leisure"] == "park"
+            val linee = gruppo.map { w -> w.geometria!!.map { inMetri(it, o) } }
+            // Attraversi l'acqua: dove la tua linea taglia il fiume o il canale.
+            if (acqua) for (g in linee) for (j in 1 until g.size) for (i in 1 until linea.size) {
+                val t = taglio(linea[i - 1], linea[i], g[j - 1], g[j]) ?: continue
+                val km = prog[i - 1] + t * (prog[i] - prog[i - 1])
+                if (km < 25 || km > totale - 25 || vicinoSvolta(km, 30.0)) continue
+                if (tappe.any { it.tipo == "attraversa" && it.testo == testo && kotlin.math.abs(it.km - km) < 100 }) continue
+                tappe += Tappa(km, "attraversa", testo, priorita = 4)
+            }
+            // Costeggi: per almeno 150 metri resti vicino (entro 40 m; il bordo del parco entro 30 m).
+            val vicino = if (parco) 30.0 else 40.0
+            var inizio: Double? = null; var lati = 0
+            fun chiudi(fine: Double) {
+                val da = inizio ?: return
+                if (fine - da >= 150) tappe += Tappa(da, "costeggia", testo, if (lati > 0) "sinistra" else "destra", 4, fine)
+                inizio = null; lati = 0
+            }
+            var km = 0.0
+            while (km <= totale) {
+                val qui = inMetri(puntoA(c, prog, km), o)
+                val avanti = inMetri(puntoA(c, prog, km + 5), o); val dietro = inMetri(puntoA(c, prog, km - 5), o)
+                val dir = listOf(avanti[0] - dietro[0], avanti[1] - dietro[1])
+                var dist = Double.MAX_VALUE; var lato = 0
+                for (g in linee) for (j in 1 until g.size) {
+                    val a = g[j - 1]; val b = g[j]
+                    val dx = b[0] - a[0]; val dy = b[1] - a[1]; val l2 = dx * dx + dy * dy
+                    val t = if (l2 == 0.0) 0.0 else (((qui[0] - a[0]) * dx + (qui[1] - a[1]) * dy) / l2).coerceIn(0.0, 1.0)
+                    val px = a[0] + t * dx; val py = a[1] + t * dy
+                    val d = hypot(px - qui[0], py - qui[1])
+                    if (d < dist) { dist = d; lato = if (dir[0] * (py - qui[1]) - dir[1] * (px - qui[0]) > 0) 1 else -1 }
+                }
+                if (dist <= vicino) { if (inizio == null) inizio = km; lati += lato } else chiudi(km)
+                km += 10.0
+            }
+            chiudi(totale)
+        }
         return tappe.sortedBy { it.km }
+    }
+
+    /** "il Naviglio Grande", "il fiume Lambro", "il parco Sempione", "la ferrovia"; null se non si vede (in galleria). */
+    private fun nomeLineare(t: Map<String, String>): String? {
+        if (t["tunnel"].let { it != null && it != "no" } || t["covered"] == "yes") return null
+        val n = t["name"]?.trim()
+        val primo = n?.substringBefore(" ")?.lowercase()
+        return when {
+            t["railway"] == "rail" -> if (t["service"] != null || t["usage"] == "industrial") null else "la ferrovia"
+            t["waterway"] != null && n != null -> when (primo) {
+                "naviglio" -> "il $n"
+                "canale", "fiume", "torrente", "roggia", "cavo" -> "il $primo${n.drop(primo.length)}"
+                else -> if (t["waterway"] == "river") "il fiume $n" else "il canale $n"
+            }
+            t["leisure"] == "park" && n != null -> when (primo) {
+                "parco", "giardino" -> "il $primo${n.drop(primo.length)}"
+                "giardini" -> "i giardini${n.drop(primo.length)}"
+                else -> "il parco $n"
+            }
+            else -> null
+        }
     }
 
     /** Dove il segmento p-q taglia il segmento a-b: la posizione lungo p-q (0..1), oppure null. */

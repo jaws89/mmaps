@@ -55,10 +55,11 @@ data class DatiPercorso(
 @Serializable
 data class Tappa(
     val km: Double,                  // metri dall'inizio del percorso
-    val tipo: String,                // "incrocio", "riferimento", "nodo" (grande incrocio a una svolta), "grande" (strada grande in cui entri)
+    val tipo: String,                // "incrocio", "riferimento", "nodo" (grande incrocio), "grande" (strada grande), "costeggia" (acqua, parco, ferrovia), "attraversa" (acqua)
     val testo: String,               // "via Padova" oppure "il distributore Eni"
     val lato: String? = null,        // "destra" / "sinistra" (solo riferimenti)
     val priorita: Int = 0,
+    val fine: Double? = null,        // dove finisce (solo "costeggia")
 )
 
 @Serializable
