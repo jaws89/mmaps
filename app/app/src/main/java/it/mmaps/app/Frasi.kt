@@ -14,6 +14,29 @@ data class Annuncio(
 )
 
 object Frasi {
+    /** I nomi dei tuoi indirizzi salvati ("Casa", "Ufficio"): li ricorda il telefono, così funziona anche senza internet. */
+    @Volatile var nomiSalvati: Set<String> = emptySet()
+
+    fun caricaNomiSalvati(ctx: android.content.Context) {
+        nomiSalvati = ctx.getSharedPreferences("mmaps", 0).getStringSet("nomi_salvati", emptySet())!!.toSet()
+    }
+
+    fun salvaNomiSalvati(ctx: android.content.Context, nomi: Collection<String>) {
+        nomiSalvati = nomi.toSet()
+        ctx.getSharedPreferences("mmaps", 0).edit().putStringSet("nomi_salvati", nomi.toSet()).apply()
+    }
+
+    /** La frase dell'arrivo, detta con gioia. Indirizzo salvato: dice il suo nome. Altrimenti: "a destinazione". */
+    fun fraseArrivo(nome: String?): String {
+        val n = nome?.trim().orEmpty()
+        val salvato = n.isNotEmpty() && nomiSalvati.any { it.trim().equals(n, ignoreCase = true) }
+        return when {
+            salvato && n.equals("casa", ignoreCase = true) -> "Evviva! Finalmente sei a casa! Sei arrivato sano e salvo."
+            salvato -> "Evviva! Sei arrivato: ${maiuscola(n)}! Sano e salvo."
+            else -> "Perfetto! Sei arrivato a destinazione. Ottimo lavoro!"
+        }
+    }
+
     // Distanze degli avvisi in bici (CLAUDE.md): circa 300 m e 50 m prima della svolta.
     const val LONTANO = 300.0
     const val VICINO = 50.0
@@ -138,7 +161,7 @@ object Frasi {
         // L'ultimo tratto, fino all'arrivo.
         rettilineo("tratto-fine", d.svolte.lastOrNull()?.km ?: 0.0, totale - 30, viaPrima, ultimo = true)
 
-        lista += Annuncio("arrivo", maxOf(0.0, totale - 30), "Sei arrivato. ${maiuscola(p.arrivo.nome ?: "")}".trim())
+        lista += Annuncio("arrivo", maxOf(0.0, totale - 30), fraseArrivo(p.arrivo.nome))
         return lista.sortedBy { it.km }
     }
 }

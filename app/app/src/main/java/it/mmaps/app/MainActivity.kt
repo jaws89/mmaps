@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Frasi.caricaNomiSalvati(this)
         leggi(intent)
         setContent {
             TemaMMaps {

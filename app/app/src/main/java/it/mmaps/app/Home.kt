@@ -128,7 +128,7 @@ fun SchermataHome(apri: (String) -> Unit) {
     var preferitiErrore by remember { mutableStateOf(false) }
     LaunchedEffect(campo) {
         runCatching { Database.preferiti() }
-            .onSuccess { preferiti = it; preferitiErrore = false }
+            .onSuccess { preferiti = it; preferitiErrore = false; Frasi.salvaNomiSalvati(ctx, it.map { p -> p.nome }) }
             .onFailure { android.util.Log.w("MMaps", "preferiti: ${it.message}"); preferitiErrore = true }
     }
     LaunchedEffect(Unit) { runCatching { note = Database.note().map { it.punto to it.testo } } }
