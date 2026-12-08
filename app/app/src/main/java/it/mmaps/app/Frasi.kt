@@ -98,10 +98,32 @@ object Frasi {
         else "${String.format(java.util.Locale.ITALIAN, "%.1f", m / 1000)} chilometri"
 
     /** "gira a sinistra in corso Venezia" (il nome solo se la via cambia). */
-    fun azione(s: Svolta, viaPrima: String?): String {
+    fun azione(s: Svolta, viaPrima: String?, grande: String? = null): String {
         val nuovaVia = s.via != null && s.via != viaPrima
-        return s.testo + if (nuovaVia) " in ${scritta(s.via!!)}" else ""
+        val inVia = if (nuovaVia) " in ${scritta(s.via!!)}" else ""
+        // Percorsi salvati prima della 0.9.9 (e quelli del sito): mai "tieni la sinistra" (Codice della strada).
+        val testo = when (s.testo) {
+            "tieni la sinistra" -> "al bivio segui la strada a sinistra"
+            "tieni la destra" -> "al bivio segui la strada a destra"
+            else -> s.testo
+        }
+        val gira = testo + inVia
+        return when (grande) {
+            "indiretta" -> "mantieni la destra fino all'incrocio. Lì fermati e gira a sinistra$inVia"
+            "destra-grande" -> "mantieni la destra. Al prossimo incrocio gira a destra$inVia"
+            else -> gira
+        }
     }
+
+    /**
+     * In bici, la svolta parte da una strada grande o veloce (statale, più corsie)?
+     * "indiretta" (a sinistra), "destra-grande" (a destra), altrimenti null.
+     */
+    fun stradaGrande(p: Percorso, s: Svolta): String? =
+        if (p.dati.aPiedi == true) null
+        else (p.dati.lungo ?: emptyList()).firstOrNull { it.tipo in TIPI_GRANDE && kotlin.math.abs(it.km - s.km) < 1 }?.tipo
+
+    private val TIPI_GRANDE = setOf("indiretta", "destra-grande")
 
     /** "in piazza Cavour, al semaforo" */
     fun luogo(s: Svolta): List<String> = buildList {
@@ -219,7 +241,7 @@ object Frasi {
 
         d.svolte.forEachIndexed { i, s ->
             val viaTratto = viaPrima
-            val azione = azione(s, viaPrima)
+            val viaPrimaSvolta = viaPrima
             if (s.via != null) viaPrima = s.via
             // L'incrocio grande (3 vie o più) e la strada grande in cui entri: li calcola il telefono (tappe).
             val grandeIncrocio = tappe.any { it.tipo == "nodo" && kotlin.math.abs(it.km - s.km) < 1 }
@@ -229,6 +251,8 @@ object Frasi {
                 else -> luogo(s) + "al grande incrocio"
             }
             val rif = riferimento(s)
+            val grande = stradaGrande(p, s)
+            val azione = azione(s, viaPrimaSvolta, grande)
             val inizioTratto = if (i == 0) 0.0 else d.svolte[i - 1].km
             rettilineo("tratto-$i", inizioTratto, s.km, viaTratto,
                 spalle = d.svolte.getOrNull(i - 1)?.riferimento?.frase,
@@ -238,12 +262,16 @@ object Frasi {
             // Due frasi brevi, con una pausa: prima dove sei, poi cosa fare.
             if (s.km - inizioTratto > lontano + margine) {
                 val dove = (luogo + listOfNotNull(rif?.let { "c'è $it" })).joinToString(", ")
-                val frase = if (dove.isEmpty()) "Tra ${metri(lontano)}, $azione."
-                    else "Tra ${metri(lontano)}, $dove. Lì $azione."
+                val frase = when {
+                    grande != null -> "Tra ${metri(lontano)}" + (if (dove.isEmpty()) "" else ", $dove") + ". ${maiuscola(azione)}."
+                    dove.isEmpty() -> "Tra ${metri(lontano)}, $azione."
+                    else -> "Tra ${metri(lontano)}, $dove. Lì $azione."
+                }
                 lista += Annuncio("svolta-$i-lontano", s.km - lontano, frase, i)
             }
             // Avviso vicino: "Ora gira a sinistra in corso Venezia."
-            val vicino = buildString {
+            val vicino = if (grande != null) "Ora ${azione}."
+            else buildString {
                 append("Ora ")
                 append(azione)
                 if (luogo.isNotEmpty() && s.km - inizioTratto <= lontano + margine) append(", ${luogo.joinToString(", ")}")

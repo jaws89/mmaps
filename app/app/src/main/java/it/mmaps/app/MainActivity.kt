@@ -57,6 +57,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Frasi.caricaNomiSalvati(this)
         leggi(intent)
+        // L'app era stata chiusa mentre navighi: riapriamo la navigazione.
+        if (aperto.value == null) Guida.idAperto?.takeIf { Guida.attivo.value != null }?.let { aperto.value = it }
         setContent {
             TemaMMaps {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

@@ -96,7 +96,8 @@ object Calcolo {
     private val TESTI = mapOf(
         2 to "gira a sinistra", 3 to "gira leggermente a sinistra", 4 to "fai una svolta stretta a sinistra",
         5 to "gira a destra", 6 to "gira leggermente a destra", 7 to "fai una svolta stretta a destra",
-        8 to "tieni la sinistra", 9 to "tieni la destra",
+        // Mai "tieni la sinistra": in bici non ci si sposta tra le corsie (Codice della strada).
+        8 to "al bivio segui la strada a sinistra", 9 to "al bivio segui la strada a destra",
         10 to "fai inversione a U", 11 to "fai inversione a U", 12 to "fai inversione a U",
         17 to "esci a sinistra", 18 to "esci a destra",
     )
@@ -458,7 +459,7 @@ object Calcolo {
             )
         }
         val lungo = calcolaLungo(c, prog, svolte, nomi.firstOrNull(), vie, rif, usati, lin)
-        p.copy(dati = d.copy(svolte = svolte, viaPartenza = nomi.firstOrNull(), lungo = lungo))
+        p.copy(dati = d.copy(svolte = svolte, viaPartenza = nomi.firstOrNull(), lungo = lungo, lungoVersione = LUNGO_VERSIONE))
     }
 
     /**
@@ -472,7 +473,7 @@ object Calcolo {
         val lin = elementi.filter { it.geometria != null && !it.tags.containsKey("highway") }
         val rif = elementi.filter { it.punto != null }
         val usati = d.svolte.mapNotNull { it.riferimento?.etichetta }.toMutableSet()
-        p.copy(dati = d.copy(lungo = calcolaLungo(c, progressivo(c), d.svolte, d.viaPartenza, vie, rif, usati, lin)))
+        p.copy(dati = d.copy(lungo = calcolaLungo(c, progressivo(c), d.svolte, d.viaPartenza, vie, rif, usati, lin), lungoVersione = LUNGO_VERSIONE))
     }
 
     /** Le vie che attraversi e i riferimenti che vedi lungo i rettilinei (lontano dalle svolte). */
@@ -572,6 +573,12 @@ object Calcolo {
                 if (hw.removeSuffix("_link") in grandi && s.via != null && pulito(s.via) == pulito(nome)) grande = nome
             }
             if (vicine.size >= 3) tappe += Tappa(s.km, "nodo", "grande incrocio")
+            // Svolta da una strada grande o veloce (statale, più corsie): in bici si resta sempre a destra.
+            // A sinistra: "Mantieni la destra fino all'incrocio. Lì fermati e gira a sinistra."
+            // A destra: "Mantieni la destra. Al prossimo incrocio gira a destra."
+            val a = s.angolo ?: 0.0
+            if (!s.rotonda && kotlin.math.abs(a) >= 25 && stradaPericolosa(c, prog, s.km, vie, o))
+                tappe += Tappa(s.km, if (a < 0) "indiretta" else "destra-grande", "strada grande")
             // Solo se è davvero una strada nuova (non quella su cui sei già).
             val prima = viaA(s.km - 1)
             if (grande != null && (prima == null || pulito(prima) != pulito(grande))) tappe += Tappa(s.km, "grande", Frasi.scritta(grande))
@@ -619,6 +626,39 @@ object Calcolo {
             chiudi(totale)
         }
         return tappe.sortedBy { it.km }
+    }
+
+    /**
+     * La strada su cui arrivi alla svolta (circa 25 metri prima) è grande o veloce?
+     * Statali e superstrade, strade principali, limite di 60 km/h o più, 2 corsie o più per senso di marcia.
+     */
+    private fun stradaPericolosa(c: List<List<Double>>, prog: DoubleArray, km: Double, vie: List<Elemento>, o: List<Double>): Boolean {
+        val qui = inMetri(puntoA(c, prog, km - 25), o)
+        var migliore: Map<String, String>? = null; var dMin = 15.0
+        for (via in vie) {
+            val hw = via.tags["highway"] ?: continue
+            if (hw in setOf("footway", "path", "cycleway", "steps", "service", "track", "corridor", "platform", "pedestrian")) continue
+            val g = via.geometria!!.map { inMetri(it, o) }
+            for (j in 1 until g.size) {
+                val a = g[j - 1]; val b = g[j]
+                val dx = b[0] - a[0]; val dy = b[1] - a[1]; val l2 = dx * dx + dy * dy
+                val t = if (l2 == 0.0) 0.0 else (((qui[0] - a[0]) * dx + (qui[1] - a[1]) * dy) / l2).coerceIn(0.0, 1.0)
+                val d = hypot(a[0] + t * dx - qui[0], a[1] + t * dy - qui[1])
+                if (d < dMin) { dMin = d; migliore = via.tags }
+            }
+        }
+        return pericolosa(migliore ?: return false)
+    }
+
+    fun pericolosa(t: Map<String, String>): Boolean {
+        val hw = (t["highway"] ?: return false).removeSuffix("_link")
+        if (hw in setOf("motorway", "trunk", "primary") || t["motorroad"] == "yes") return true
+        val limite = t["maxspeed"]?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
+        if (limite >= 60) return true
+        val corsie = t["lanes"]?.toIntOrNull() ?: 0
+        val avanti = t["lanes:forward"]?.toIntOrNull() ?: 0
+        val sensoUnico = t["oneway"] in setOf("yes", "true", "1", "-1")
+        return avanti >= 2 || (sensoUnico && corsie >= 2) || (!sensoUnico && corsie >= 4)
     }
 
     /** "il Naviglio Grande", "il fiume Lambro", "il parco Sempione", "la ferrovia"; null se non si vede (in galleria). */

@@ -1,7 +1,7 @@
 package it.mmaps.app
 
 // MMaps – il navigatore: segue il GPS lungo il percorso e fa parlare la voce al momento giusto.
-// Fase 5: con lo schermo acceso. Schermo spento e telefono in tasca arrivano nella fase 6.
+// Continua anche con lo schermo spento: lo tiene acceso il servizio in primo piano (Guida.kt).
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -65,12 +65,29 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
         partenza = System.currentTimeMillis()
         // La voce legge le frasi una alla volta, in ordine.
         // Se una frase non è ancora pronta, la prepara al momento (1-3 secondi sul Samsung A12).
+        // La musica si abbassa solo mentre la voce parla: se due frasi arrivano una dopo l'altra,
+        // resta bassa per quelle poche parole e poi torna subito su. Mai mentre la voce si prepara.
         lettore = ambito.launch {
-            for (a in coda) runCatching {
-                android.util.Log.i("MMaps", "voce: ${a.testo}")
-                val f = Archivio.audio(ctx, p, a)
-                if (!f.exists()) Voce.prepara(ctx, a.testo, f, calma = a.calma)
-                Voce.suona(ctx, f)
+            for (primo in coda) {
+                var a: Annuncio? = primo
+                var fuoco: android.media.AudioFocusRequest? = null
+                try {
+                    while (a != null) {
+                        val f = Archivio.audio(ctx, p, a)
+                        if (!f.exists()) {
+                            fuoco?.let { Voce.lasciaMusica(ctx, it) }; fuoco = null
+                            runCatching { Voce.prepara(ctx, a.testo, f, calma = a.calma) }
+                        }
+                        if (f.exists()) {
+                            android.util.Log.i("MMaps", "voce: ${a.testo}")
+                            if (fuoco == null) fuoco = Voce.abbassaMusica(ctx)
+                            runCatching { Voce.suona(ctx, f, abbassa = false) }
+                        }
+                        a = coda.tryReceive().getOrNull()
+                    }
+                } finally {
+                    fuoco?.let { Voce.lasciaMusica(ctx, it) }
+                }
             }
         }
         preparaInAnticipo()

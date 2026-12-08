@@ -185,16 +185,61 @@ object Mappa {
         lc.isLocationComponentEnabled = true
         lc.renderMode = RenderMode.GPS
         // Attenzione all'ordine: uno spostamento della mappa DOPO "segui il GPS" lo spegne.
-        if (segui) map.moveCamera(CameraUpdateFactory.zoomTo(17.0))
+        if (segui) map.moveCamera(CameraUpdateFactory.zoomTo(zoomGuida))
         lc.cameraMode = if (segui) CameraMode.TRACKING_GPS else CameraMode.NONE
+        if (segui) inBasso(map)
+    }
+
+    // --- In navigazione la freccia sta sempre nello stesso punto: in basso al centro, a circa 2/3 dello schermo.
+    // La mappa si sposta e gira sotto la freccia (la strada davanti a te è sempre verso l'alto).
+
+    /** L'ultima volta che hai toccato la mappa con le dita. */
+    @Volatile var ultimoTocco = 0L
+    private var zoomGuida = 17.0
+
+    /** La freccia a 2/3 dall'alto: lo spazio sopra (un terzo dell'altezza) resta vuoto. */
+    private fun inBasso(map: MapLibreMap) = runCatching {
+        map.locationComponent.paddingWhileTracking(doubleArrayOf(0.0, map.height / 3.0, 0.0, 0.0), 0)
     }
 
     /** "Centra": la mappa torna a seguirti (dopo che l'hai spostata o girata con le dita). */
     fun centra(map: MapLibreMap) {
         runCatching {
-            map.moveCamera(CameraUpdateFactory.zoomTo(17.0))
+            map.moveCamera(CameraUpdateFactory.zoomTo(zoomGuida))
             map.locationComponent.cameraMode = CameraMode.TRACKING_GPS
+            inBasso(map)
         }
+    }
+
+    /**
+     * Controllo ogni secondo: se la mappa non ti segue più (l'hai toccata, l'app è tornata dal background…)
+     * e non la tocchi da 5 secondi, torna da sola a seguirti.
+     */
+    fun riprendi(map: MapLibreMap) {
+        runCatching {
+            val lc = map.locationComponent
+            if (!lc.isLocationComponentActivated || lc.lastKnownLocation == null) return
+            if (lc.cameraMode != CameraMode.TRACKING_GPS) {
+                if (System.currentTimeMillis() - ultimoTocco > 5000) centra(map)
+            } else {
+                // La mappa ha cambiato misura (per esempio quando torni nell'app): la freccia resta a 2/3.
+                val sopra = map.cameraPosition.padding?.getOrNull(1) ?: 0.0
+                if (kotlin.math.abs(sopra - map.height / 3.0) > 10) inBasso(map)
+            }
+        }
+    }
+
+    /** Lo zoom si sistema da solo: più vicino prima di una svolta, più lontano sui rettilinei lunghi. */
+    fun zoomPerSvolta(map: MapLibreMap, metri: Double?) {
+        val z = when {
+            metri == null -> 17.0
+            metri < 150 -> 17.5
+            metri > 800 -> 16.0
+            else -> 17.0
+        }
+        if (z == zoomGuida) return
+        zoomGuida = z
+        runCatching { if (map.locationComponent.cameraMode == CameraMode.TRACKING_GPS) map.locationComponent.zoomWhileTracking(z, 1500) }
     }
 
     /** Una nuova posizione GPS dal navigatore: la freccia e la mappa la seguono. */
@@ -319,6 +364,22 @@ fun VistaMappa(modifier: Modifier = Modifier, persa: () -> Unit = {}, pronta: (M
                 map.uiSettings.compassGravity = android.view.Gravity.TOP or android.view.Gravity.END
                 val m = (16 * ctx.resources.displayMetrics.density).toInt()
                 map.uiSettings.setCompassMargins(0, m, m, 0)
+                // Ricordiamo quando tocchi la mappa: dopo 5 secondi, in navigazione, torna a seguirti.
+                map.addOnMoveListener(object : MapLibreMap.OnMoveListener {
+                    override fun onMoveBegin(d: org.maplibre.android.gestures.MoveGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                    override fun onMove(d: org.maplibre.android.gestures.MoveGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                    override fun onMoveEnd(d: org.maplibre.android.gestures.MoveGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                })
+                map.addOnScaleListener(object : MapLibreMap.OnScaleListener {
+                    override fun onScaleBegin(d: org.maplibre.android.gestures.StandardScaleGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                    override fun onScale(d: org.maplibre.android.gestures.StandardScaleGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                    override fun onScaleEnd(d: org.maplibre.android.gestures.StandardScaleGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                })
+                map.addOnRotateListener(object : MapLibreMap.OnRotateListener {
+                    override fun onRotateBegin(d: org.maplibre.android.gestures.RotateGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                    override fun onRotate(d: org.maplibre.android.gestures.RotateGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                    override fun onRotateEnd(d: org.maplibre.android.gestures.RotateGestureDetector) { Mappa.ultimoTocco = System.currentTimeMillis() }
+                })
                 map.setStyle(Style.Builder().fromUri(Mappa.STILE)) { style ->
                     runCatching { Mappa.vieVisibili(style) }
                     pronta(map, style)

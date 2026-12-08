@@ -110,7 +110,14 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     var avanzamento by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var mappaOffline by remember { mutableStateOf<Float?>(null) }
     var errore by remember { mutableStateOf<String?>(null) }
-    var navigatore by remember { mutableStateOf<Navigatore?>(null) }
+    // Il navigatore vive fuori dalla schermata (Guida): continua anche con lo schermo spento.
+    val navAcceso by Guida.attivo.collectAsState()
+    val navigatore = navAcceso?.takeIf { Guida.idAperto == id }
+    val attivita = ctx as? Activity
+    fun parti(p: Percorso) {
+        attivita?.let { Guida.chiediBatteria(it) }
+        Guida.parti(ctx, id, p)
+    }
     var mappa by remember { mutableStateOf<Pair<MapLibreMap, Style>?>(null) }
 
     // Scarica il percorso e prepara le frasi (una volta sola).
@@ -137,22 +144,22 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     }
 
     val chiediPosizione = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) percorso?.let { p -> navigatore = Navigatore(ctx, p).also { it.parti() } }
+        if (ok) percorso?.let { p -> parti(p) }
     }
-    // Schermo sempre acceso durante la navigazione (fase 5).
-    val attivita = ctx as? Activity
+    // Schermo acceso mentre guardi la navigazione (se lo spegni, la voce continua lo stesso).
     DisposableEffect(navigatore) {
         if (navigatore != null) attivita?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { attivita?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    DisposableEffect(Unit) { onDispose { navigatore?.ferma() } }
+    // "Indietro" durante la navigazione: la ferma e torna alla lista.
+    androidx.activity.compose.BackHandler(enabled = navigatore != null) { Guida.ferma(ctx); indietro() }
     // Hai toccato "Vai" nella schermata principale: la navigazione comincia subito.
     LaunchedEffect(percorso) {
         val p = percorso ?: return@LaunchedEffect
         if (navigatore == null && Aggiornamenti.partiSubito == id &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             Aggiornamenti.partiSubito = null
-            navigatore = Navigatore(ctx, p).also { it.parti() }
+            parti(p)
         }
     }
     // Strada sbagliata: il navigatore ha trovato un percorso nuovo. La mappa lo disegna.
@@ -170,14 +177,17 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
     // (I percorsi fatti sul telefono li completa già la schermata principale.)
     LaunchedEffect(percorso?.id) {
         val p = percorso ?: return@LaunchedEffect
-        if (p.dati.lungo != null || p.id.startsWith("telefono-")) return@LaunchedEffect
-        val lungo = runCatching { Calcolo.completaLungo(p) }.getOrNull()?.dati?.lungo ?: return@LaunchedEffect
+        // Già fatto (anche i percorsi del telefono, se calcolati con questa versione dell'app): niente da fare.
+        if (p.dati.lungoAggiornato) return@LaunchedEffect
+        val completo = runCatching { Calcolo.completaLungo(p) }.getOrNull()?.dati ?: return@LaunchedEffect
+        if (!completo.lungoAggiornato) return@LaunchedEffect
+        val lungo = completo.lungo
         // Aggiungiamo solo "lungo" all'ultima versione salvata, senza perdere niente.
         val ultimo = Archivio.carica(ctx, p.id)
-        if (ultimo != null && ultimo.dati.lungo == null) Archivio.salva(ctx, ultimo.copy(dati = ultimo.dati.copy(lungo = lungo)))
+        if (ultimo != null && !ultimo.dati.lungoAggiornato) Archivio.salva(ctx, ultimo.copy(dati = ultimo.dati.copy(lungo = lungo, lungoVersione = LUNGO_VERSIONE)))
         val attuale = percorso
-        if (attuale?.id == p.id && attuale.dati.lungo == null) {
-            val nuovo = attuale.copy(dati = attuale.dati.copy(lungo = lungo))
+        if (attuale?.id == p.id && !attuale.dati.lungoAggiornato) {
+            val nuovo = attuale.copy(dati = attuale.dati.copy(lungo = lungo, lungoVersione = LUNGO_VERSIONE))
             percorso = nuovo; navigatore?.aggiorna(nuovo)
         }
     }
@@ -190,7 +200,7 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
             aPiedi = navigatore!!.aPiediAttivo,
             nome = p?.nome,
             dettagli = p?.let { "${Frasi.metri(it.lunghezza.toDouble())}, ${it.svolte} svolte" },
-        ) { navigatore?.ferma(); navigatore = null; indietro() }
+        ) { Guida.ferma(ctx); indietro() }
         return
     }
 
@@ -200,7 +210,11 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
         runCatching { Mappa.mostraPosizione(ctx, m, s, segui = true, gpsDelNavigatore = true) }
             .onFailure { android.util.Log.w("MMaps", "freccia sulla mappa: ${it.message}") }
         // Ogni nuova posizione del GPS sposta freccia e mappa.
-        nav.posizione.collect { pos -> if (pos != null) Mappa.posizione(m, pos) }
+        launch { nav.posizione.collect { pos -> if (pos != null) Mappa.posizione(m, pos) } }
+        // Lo zoom si sistema con la distanza dalla prossima svolta.
+        launch { nav.stato.collect { st -> Mappa.zoomPerSvolta(m, st.distanzaSvolta) } }
+        // Se la mappa non ti segue più e non la tocchi da 5 secondi, torna da sola a seguirti.
+        while (true) { kotlinx.coroutines.delay(1000); Mappa.riprendi(m) }
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -245,13 +259,13 @@ fun SchermataPercorso(id: String, indietro: () -> Unit) {
                 if (navigatore == null) {
                     PulsanteParti {
                         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                            navigatore = Navigatore(ctx, p).also { it.parti() }
+                            parti(p)
                         } else chiediPosizione.launch(Manifest.permission.ACCESS_FINE_LOCATION)
                     }
                     PulsanteSecondario("Indietro", Modifier.fillMaxWidth()) { indietro() }
                 } else {
                     PulsanteSecondario("Ferma", Modifier.fillMaxWidth()) {
-                        navigatore?.ferma(); navigatore = null
+                        Guida.ferma(ctx)
                     }
                 }
             } else if (errore != null) {
@@ -293,7 +307,7 @@ private fun PannelloGuida(p: Percorso, nav: Navigatore) {
         Text(Frasi.metri(mostrata).replace(" metri", " m").replace(" chilometri", " km"),
             style = MaterialTheme.typography.displayLarge)
     }
-    Text(Frasi.azione(s, viaPrima).replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.headlineMedium)
+    Text(Frasi.azione(s, viaPrima, Frasi.stradaGrande(attuale, s)).replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.headlineMedium)
     Frasi.riferimento(s)?.let { Text(it.replaceFirstChar { c -> c.uppercase() } + ".", style = MaterialTheme.typography.titleLarge) }
 }
 

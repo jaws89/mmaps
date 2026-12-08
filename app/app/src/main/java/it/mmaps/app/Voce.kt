@@ -156,17 +156,38 @@ object Voce {
             ShortArray(n) { i.readShort() } to frequenza
         }
 
-    /** Suona un file audio preparato prima. Abbassa la musica mentre parla. Aspetta la fine. */
-    suspend fun suona(ctx: Context, file: File) {
-        val (campioni, frequenza) = withContext(Dispatchers.IO) { leggiAudio(file) }
+    private val attributi = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    /**
+     * La musica (Spotify o altro) si abbassa: non va in pausa, si abbassa e basta.
+     * Si chiama appena prima di parlare; lasciaMusica() appena la voce ha finito.
+     */
+    fun abbassaMusica(ctx: Context): AudioFocusRequest {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val attributi = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
         val fuoco = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(attributi).build()
+            .setAudioAttributes(attributi)
+            .setWillPauseWhenDucked(false)
+            .build()
         am.requestAudioFocus(fuoco)
+        return fuoco
+    }
+
+    /** La musica torna subito al volume normale. */
+    fun lasciaMusica(ctx: Context, fuoco: AudioFocusRequest) {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        runCatching { am.abandonAudioFocusRequest(fuoco) }
+    }
+
+    /**
+     * Suona un file audio preparato prima. Aspetta la fine.
+     * abbassa = true: abbassa la musica solo mentre parla (false: l'ha già abbassata chi chiama).
+     */
+    suspend fun suona(ctx: Context, file: File, abbassa: Boolean = true) {
+        val (campioni, frequenza) = withContext(Dispatchers.IO) { leggiAudio(file) }
+        val fuoco = if (abbassa) abbassaMusica(ctx) else null
         try {
             ferma()
             val t = AudioTrack.Builder()
@@ -194,7 +215,7 @@ object Voce {
             }
         } finally {
             ferma()
-            am.abandonAudioFocusRequest(fuoco)
+            fuoco?.let { lasciaMusica(ctx, it) }
         }
     }
 

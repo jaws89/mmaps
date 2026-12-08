@@ -381,6 +381,18 @@ assign costo_bici
   else 2.0
 
 
+# MMaps: in bici le strade veloci (statali, superstrade, limite 70 o piu') e quelle a piu' corsie
+# per senso di marcia costano un po' di piu': il percorso le usa solo se conviene davvero.
+# (A Milano molte statali passano in citta': non si possono evitare del tutto.)
+assign mmaps_veloce = or highway=trunk|trunk_link|motorway|motorway_link or motorroad=yes maxspeed=70|80|90|100|110|120|130
+assign mmaps_corsie = if oneway=yes|true|1 then lanes=2|3|4|5|6|7|8 else lanes=4|5|6|7|8
+assign mmaps_separata = or cycleway=track or cycleway:right=track cycleway:both=track
+assign strade_veloci_penalty =
+       if mmaps_veloce then ( if mmaps_separata then 0.5 else 3 )
+       else if and mmaps_corsie highway=primary|primary_link|secondary|secondary_link|tertiary|tertiary_link then ( if hascycleway then 0.3 else 1 )
+       else if maxspeed=60 then ( if hascycleway then 0.2 else 0.5 )
+       else 0
+
 # MMaps: "Preferisci le ciclabili" rende piu' care le strade senza pista o corsia ciclabile.
 assign ciclabili_penalty =
        if preferisci_ciclabili then ( if or highway=cycleway hascycleway then 0 else 0.5 )
@@ -400,7 +412,7 @@ assign costo_piedi =
 
 assign costfactor =
        if a_piedi then add costo_piedi parco_penalty
-       else add costo_bici ciclabili_penalty
+       else add costo_bici add ciclabili_penalty strade_veloci_penalty
 
 # way priorities used for voice hint generation
 

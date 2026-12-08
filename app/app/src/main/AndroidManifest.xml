@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Notifiche: "Nuovo percorso" -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Navigazione con lo schermo spento: servizio in primo piano con la posizione -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".AppMMaps"
@@ -35,6 +40,12 @@
                 <data android:scheme="mmaps" android:host="login" />
             </intent-filter>
         </activity>
+
+        <!-- La navigazione continua con lo schermo spento o con un'altra app aperta -->
+        <service
+            android:name=".ServizioGuida"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <service
             android:name=".ServizioNotifiche"

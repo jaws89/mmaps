@@ -9,8 +9,9 @@ const Svolte = (() => {
     5: "gira a destra",
     6: "gira leggermente a destra",
     7: "fai una svolta stretta a destra",
-    8: "tieni la sinistra",
-    9: "tieni la destra",
+    // Mai "tieni la sinistra": in bici non ci si sposta tra le corsie (Codice della strada).
+    8: "al bivio segui la strada a sinistra",
+    9: "al bivio segui la strada a destra",
     10: "fai inversione a U",
     11: "fai inversione a U",
     12: "fai inversione a U",
@@ -172,7 +173,11 @@ const Svolte = (() => {
   // Le parti di ogni svolta, usate sia per l'elenco sia per la frase parlata.
   function parti(s, viaPrima) {
     const nuovaVia = s.via && s.via !== viaPrima;
-    const azione = s.testo + (nuovaVia ? ` in ${Nomi.scritta(s.via)}` : "");
+    const inVia = nuovaVia ? ` in ${Nomi.scritta(s.via)}` : "";
+    let azione = s.testo + inVia;
+    // In bici, da una strada grande o veloce: si resta sempre a destra (Codice della strada).
+    if (s.grande === "indiretta") azione = `mantieni la destra fino all'incrocio. Lì fermati e gira a sinistra${inVia}`;
+    if (s.grande === "destra-grande") azione = `mantieni la destra. Al prossimo incrocio gira a destra${inVia}`;
     const luogo = [];
     if (s.piazza) luogo.push(`in ${Nomi.scritta(s.piazza)}`);
     if (s.semaforo) luogo.push("al semaforo");

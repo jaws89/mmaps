@@ -49,7 +49,13 @@ data class DatiPercorso(
     val lunghezza: Double = 0.0,
     val aPiedi: Boolean? = null,        // null = percorso vecchio o dal sito: vale la scelta del telefono
     val lungo: List<Tappa>? = null,     // incroci e riferimenti lungo i rettilinei
-)
+    val lungoVersione: Int? = null,     // 2 = con le svolte indirette (Codice della strada in bici)
+) {
+    /** "lungo" è aggiornato (altrimenti si ricalcola quando apri il percorso). */
+    val lungoAggiornato get() = lungo != null && (lungoVersione ?: 1) >= LUNGO_VERSIONE
+}
+
+const val LUNGO_VERSIONE = 2
 
 /** Una cosa che incontri lungo un rettilineo: una via da attraversare o un riferimento. */
 @Serializable
