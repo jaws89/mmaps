@@ -125,5 +125,44 @@ const Nomi = (() => {
     return nome;
   }
 
-  return { puntiDaControllare, trova, scritta, puntoA };
+  // --- Codice della strada in bici ---
+  // La strada su cui arrivi alla svolta (circa 25 metri prima) è grande o veloce?
+  // Statali e superstrade, strade principali, limite di 60 km/h o più, 2 corsie o più per senso di marcia.
+  function pericolosa(t) {
+    const hw = (t.highway || "").replace(/_link$/, "");
+    if (["motorway", "trunk", "primary"].includes(hw) || t.motorroad === "yes") return true;
+    const limite = parseInt(t.maxspeed, 10) || 0;
+    if (limite >= 60) return true;
+    const corsie = parseInt(t.lanes, 10) || 0;
+    const avanti = parseInt(t["lanes:forward"], 10) || 0;
+    const sensoUnico = ["yes", "true", "1", "-1"].includes(t.oneway);
+    return avanti >= 2 || (sensoUnico && corsie >= 2) || (!sensoUnico && corsie >= 4);
+  }
+
+  const NON_STRADE = ["footway", "path", "cycleway", "steps", "service", "track", "corridor", "platform", "pedestrian"];
+
+  // In bici, alle svolte da una strada grande: s.grande = "indiretta" (a sinistra) o "destra-grande" (a destra).
+  // La frase diventa "mantieni la destra fino all'incrocio. Lì fermati e gira a sinistra".
+  function segnaStradeGrandi(risultato, vie) {
+    const { coordinate: coord, progressivo, svolte } = risultato;
+    for (const s of svolte) {
+      delete s.grande;
+      const a = s.angolo || 0;
+      if (s.rotonda || Math.abs(a) < 25 || !vie) continue;
+      const qui = puntoA(coord, progressivo, s.km - 25);
+      let migliore = null, dMin = 15;
+      for (const v of vie) {
+        const t = v.tags || {};
+        if (!t.highway || NON_STRADE.includes(t.highway)) continue;
+        const g = v.geometry.map((x) => inMetri([x.lon, x.lat], qui));
+        for (let j = 1; j < g.length; j++) {
+          const d = distanzaDaSegmento([0, 0], g[j - 1], g[j]);
+          if (d < dMin) { dMin = d; migliore = t; }
+        }
+      }
+      if (migliore && pericolosa(migliore)) s.grande = a < 0 ? "indiretta" : "destra-grande";
+    }
+  }
+
+  return { puntiDaControllare, trova, scritta, puntoA, segnaStradeGrandi };
 })();

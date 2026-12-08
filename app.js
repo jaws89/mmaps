@@ -420,6 +420,7 @@
         punto: s.punto, km: s.km, testo: s.testo, dopo: s.dopo, angolo: s.angolo,
         rotonda: s.rotonda, leggera: s.leggera, numero: s.numero, via: s.via || null,
         riferimento: s.riferimento || null, semaforo: s.semaforo || null, piazza: s.piazza || null,
+        grande: s.grande || null,
       })),
       viaPartenza: r.viaPartenza, finale: r.finale,
       contate: r.contate, leggere: r.leggere, lunghezza: r.lunghezza,
@@ -630,6 +631,8 @@
       if (mio !== numeroCalcolo) return;
       risultato.viaPartenza = nomi[0] || null;
       risultato.svolte.forEach((s, i) => { s.via = nomi[i + 1] || null; });
+      // In bici, sulle strade grandi: mai a sinistra tra le macchine (Codice della strada).
+      if (!modoPiedi.checked) Nomi.segnaStradeGrandi(risultato, osm && osm.vie);
 
       // Le tue note valgono sempre, anche se OpenStreetMap non risponde.
       const trovati = [...(osm ? osm.riferimenti : []), ...Note.perRiferimenti()];
