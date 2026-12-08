@@ -51,6 +51,32 @@ class AppMMaps : Application() {
 class MainActivity : ComponentActivity() {
     /** Il percorso da aprire (dalla notifica o toccato nella home). */
     private val aperto = mutableStateOf<String?>(null)
+    /** L'app è diventata la finestrella sopra le altre app. */
+    private val finestrella = mutableStateOf(false)
+
+    private fun navigando() = Guida.attivo.value?.stato?.value?.let { it.attivo && !it.arrivato } == true
+
+    /** Le regole della finestrella: verticale (3 x 4); da Android 12 si apre da sola quando esci dall'app. */
+    private fun regoleFinestrella(): android.app.PictureInPictureParams =
+        android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(3, 4))
+            .apply { if (android.os.Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(navigando()) }
+            .build()
+
+    fun aggiornaFinestrella() {
+        runCatching { setPictureInPictureParams(regoleFinestrella()) }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 8-11: entriamo noi nella finestrella quando premi Home durante la navigazione.
+        if (android.os.Build.VERSION.SDK_INT < 31 && navigando()) runCatching { enterPictureInPictureMode(regoleFinestrella()) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        finestrella.value = isInPictureInPictureMode
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,7 +87,12 @@ class MainActivity : ComponentActivity() {
         if (aperto.value == null) Guida.idAperto?.takeIf { Guida.attivo.value != null }?.let { aperto.value = it }
         setContent {
             TemaMMaps {
+                // La finestrella si apre da sola solo mentre navighi.
+                val navAcceso by Guida.attivo.collectAsState()
+                val statoNav = navAcceso?.stato?.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(navAcceso, statoNav?.value?.arrivato) { aggiornaFinestrella() }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    // Nella finestrella: solo freccia, distanza e riferimento, sopra la navigazione (che resta com'è sotto).
                     Box(Modifier.safeDrawingPadding()) {
                         UltimoErrore()
                         val sessione by Database.client.auth.sessionStatus.collectAsState()
@@ -93,6 +124,7 @@ class MainActivity : ComponentActivity() {
                             else -> SchermataAccesso()
                         }
                     }
+                    if (finestrella.value) navAcceso?.let { FinestrellaGuida(it) }
                 }
             }
         }

@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
 import org.maplibre.android.maps.MapLibreMap
@@ -336,5 +338,38 @@ fun Freccia(angolo: Double?, rotonda: Boolean, modifier: Modifier) {
             close()
         }
         drawPath(punta, Arancione)
+    }
+}
+
+// ---------------------------------------------------------------- Finestrella sopra le altre app
+
+/**
+ * Mentre navighi e apri un'altra app, MMaps diventa una finestrella in un angolo (come i video di YouTube).
+ * Dentro solo: la freccia della prossima svolta, la distanza e il riferimento. Un tocco e torni alla navigazione.
+ */
+@Composable
+fun FinestrellaGuida(nav: Navigatore) {
+    val stato by nav.stato.collectAsState()
+    val p by nav.percorsoAttuale.collectAsState()
+    val i = stato.prossima
+    val s = i?.let { p.dati.svolte.getOrNull(it) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Nero).padding(8.dp), contentAlignment = Alignment.Center) {
+        val w = maxWidth
+        val grande = androidx.compose.ui.text.TextStyle(fontFamily = Atkinson, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            color = androidx.compose.ui.graphics.Color.White, fontSize = (w.value * 0.2f).coerceAtLeast(14f).sp, letterSpacing = 0.04.em)
+        val piccolo = grande.copy(fontSize = (w.value * 0.11f).coerceAtLeast(11f).sp)
+        when {
+            stato.arrivato -> Text("Sei arrivato", style = piccolo, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            !stato.gpsTrovato -> Text("Cerco il GPS…", style = piccolo, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            stato.fuoriPercorso -> Text("Fuori percorso", style = piccolo, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            s == null -> Text("Quasi arrivato", style = piccolo, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Freccia(s.angolo, s.rotonda, Modifier.size(w * 0.55f))
+                val metri = Frasi.metri((Math.round((stato.distanzaSvolta ?: 0.0) / 10) * 10).toDouble())
+                    .replace(" metri", " m").replace(" chilometri", " km")
+                Text(metri, style = grande, maxLines = 1)
+                s.riferimento?.let { Text(it.frase, style = piccolo, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            }
+        }
     }
 }

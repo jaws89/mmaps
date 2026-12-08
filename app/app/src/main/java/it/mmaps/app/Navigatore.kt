@@ -91,6 +91,7 @@ class Navigatore(private val ctx: Context, percorsoIniziale: Percorso) {
             }
         }
         preparaInAnticipo()
+        annunci.forEach { android.util.Log.d("MMaps-frasi", "${it.km.toInt()} m: ${it.testo}") }
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, ascolta, Looper.getMainLooper())
     }
 

@@ -72,9 +72,10 @@ object Frasi {
         return "${if (aPiedi) "Hai camminato" else "Hai pedalato"} per $strada. Ci hai messo $tempo."
     }
 
-    // Distanze degli avvisi in bici (CLAUDE.md): circa 300 m e 50 m prima della svolta.
-    const val LONTANO = 300.0
-    const val VICINO = 50.0
+    // Distanze degli avvisi in bici: circa 400 m, 100 m e al momento della svolta (25 m prima, il tempo di dirlo).
+    const val LONTANO = 400.0
+    const val MEDIO = 100.0
+    const val VICINO = 25.0
 
     // Le cose da dire lungo un rettilineo (le altre tappe servono alle svolte).
     private val TIPI_LUNGO = setOf("incrocio", "riferimento", "costeggia", "attraversa")
@@ -128,7 +129,7 @@ object Frasi {
     /** "in piazza Cavour, al semaforo" */
     fun luogo(s: Svolta): List<String> = buildList {
         s.piazza?.let { add("in ${scritta(it)}") }
-        if (s.semaforo != null) add("al semaforo")
+        if (s.semaforo != null) add("all'incrocio con il semaforo")
     }
 
     /** "la metro Palestro sulla sinistra" */
@@ -247,7 +248,7 @@ object Frasi {
             val grandeIncrocio = tappe.any { it.tipo == "nodo" && kotlin.math.abs(it.km - s.km) < 1 }
             val luogo = when {
                 !grandeIncrocio -> luogo(s)
-                s.semaforo != null -> luogo(s).map { if (it == "al semaforo") "al semaforo del grande incrocio" else it }
+                s.semaforo != null -> luogo(s).map { if (it == "all'incrocio con il semaforo") "al semaforo del grande incrocio" else it }
                 else -> luogo(s) + "al grande incrocio"
             }
             val rif = riferimento(s)
@@ -258,25 +259,35 @@ object Frasi {
                 spalle = d.svolte.getOrNull(i - 1)?.riferimento?.frase,
                 fondo = tappe.firstOrNull { it.tipo == "grande" && kotlin.math.abs(it.km - s.km) < 1 }?.testo)
 
-            // Avviso lontano: solo se il tratto è abbastanza lungo.
-            // Due frasi brevi, con una pausa: prima dove sei, poi cosa fare.
-            if (s.km - inizioTratto > lontano + margine) {
-                val dove = (luogo + listOfNotNull(rif?.let { "c'è $it" })).joinToString(", ")
-                val frase = when {
-                    grande != null -> "Tra ${metri(lontano)}" + (if (dove.isEmpty()) "" else ", $dove") + ". ${maiuscola(azione)}."
-                    dove.isEmpty() -> "Tra ${metri(lontano)}, $azione."
-                    else -> "Tra ${metri(lontano)}, $dove. Lì $azione."
-                }
-                lista += Annuncio("svolta-$i-lontano", s.km - lontano, frase, i)
+            // Che incrocio è: piazza, semaforo, grande incrocio. Se non sappiamo niente, almeno "all'incrocio".
+            val svoltaVera = s.testo.startsWith("gira") || s.testo.startsWith("fai una svolta") || s.testo.startsWith("esci")
+            val dove = luogo.ifEmpty { if (svoltaVera && grande == null) listOf("all'incrocio") else emptyList() }.joinToString(", ")
+            // Quello che VEDRAI: "Sulla destra vedrai il distributore Eni."
+            val vedrai = s.riferimento?.let { r -> if (r.lato != null) "Sulla ${r.lato} vedrai ${r.frase}." else "Vedrai ${r.frase}." }
+            fun tra(m: Double) = "Tra ${metri(m)}" + (if (dove.isNotEmpty()) ", $dove" else "") + ", $azione."
+            val tratto = s.km - inizioTratto
+            var detta = false
+
+            // 1. Lontano (in bici 400 metri, a piedi 50): dove, cosa fare e cosa vedrai.
+            if (tratto > lontano + margine) {
+                lista += Annuncio("svolta-$i-lontano", s.km - lontano, tra(lontano) + (vedrai?.let { " $it" } ?: ""), i)
+                detta = true
             }
-            // Avviso vicino: "Ora gira a sinistra in corso Venezia."
-            val vicino = if (grande != null) "Ora ${azione}."
-            else buildString {
-                append("Ora ")
-                append(azione)
-                if (luogo.isNotEmpty() && s.km - inizioTratto <= lontano + margine) append(", ${luogo.joinToString(", ")}")
-                if (rif != null && s.km - inizioTratto <= lontano + margine) append(", dove c'è $rif")
-                append(".")
+            // 2. A 100 metri (solo in bici): di nuovo, più corto. Se è il primo avviso, completo.
+            if (!piedi && tratto > MEDIO + 40) {
+                val frase = if (detta) "Tra ${metri(MEDIO)}, $azione" + (if (grande == null && s.riferimento != null) ", dove c'è ${s.riferimento.frase}" else "") + "."
+                    else tra(MEDIO) + (vedrai?.let { " $it" } ?: "")
+                lista += Annuncio("svolta-$i-medio", s.km - MEDIO, frase, i)
+                detta = true
+            }
+            // 3. Al momento della svolta: corto ("Ora gira a destra."), il nome della via l'hai già sentito.
+            val vicino = if (detta) when (grande) {
+                "indiretta" -> "Ora fermati e gira a sinistra."
+                "destra-grande" -> "Ora gira a destra."
+                else -> "Ora ${azione(s, s.via)}."
+            } else {
+                // Tratto corto: è l'unico avviso, quindi completo. "Ora, all'incrocio, gira a sinistra in viale Gorizia. Sulla sinistra vedrai…"
+                (if (dove.isNotEmpty()) "Ora, $dove, $azione." else "Ora $azione.") + (vedrai?.let { " $it" } ?: "")
             }
             lista += Annuncio("svolta-$i-vicino", maxOf(inizioTratto, s.km - vicinoM), vicino, i)
         }
